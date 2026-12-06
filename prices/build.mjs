@@ -47,5 +47,19 @@ for (const region of REGIONS) for (let attempt = 0; attempt < 2; attempt++) {
   }
   for (const k of [...memo.keys()]) if (!k.endsWith('/catalog') && !/\/market\/(us|eu|kr|tw)$/.test(k)) memo.delete(k);
 }
+if (changed.length) {
+  const toc = readFileSync(new URL('../LifeOnAzeroth_Market/LifeOnAzeroth_Market.toc', import.meta.url), 'utf8');
+  const iface = (/^## Interface:.*$/m.exec(toc) || ['## Interface: 11509'])[0].trim();
+  const v = (Object.values(next)[0] || {}).v || '1.1.0';
+  writeFileSync(`${out}/LifeOnAzeroth_Data.toc`, `${iface}
+## Title: Life on Azeroth: |cffffe08aData|r
+## Notes: Auction house prices for the Life on Azeroth Market.
+## Author: sanredz
+## Version: ${v}
+
+Data.lua
+`);
+  changed.push(`${out}/LifeOnAzeroth_Data.toc`);
+}
 writeFileSync(stampFile, JSON.stringify(next));
 writeFileSync(`${out}/changed.txt`, changed.join('\n'));
