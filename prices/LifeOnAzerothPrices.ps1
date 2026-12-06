@@ -243,7 +243,7 @@ function Uninstall-Updater {
   Remove-Item $Self -ErrorAction SilentlyContinue
   Stop-Loops
   Remove-Item $Ini, $Log -ErrorAction SilentlyContinue
-  Write-Host 'Removed the Life on Azeroth price updater. Your prices stay in the game until the next update from the companion app.' -ForegroundColor Green
+  Write-Host 'Removed the Life on Azeroth price updater. The prices you have stay in the game.' -ForegroundColor Green
 }
 
 if ($Uninstall) { Uninstall-Updater }

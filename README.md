@@ -48,6 +48,28 @@ The app isn't code signed, so Windows may say it's unrecognised the first time: 
 
 ![The companion app](media/companion-2.png)
 
+### No app: the price updater
+
+If your antivirus won't let the app run, skip it. Open **PowerShell** (Start menu, type PowerShell) and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1 | iex
+```
+
+It's a short script you can [read first](prices/LifeOnAzerothPrices.ps1). It finds your game, reads your region and ruleset from it, downloads the prices and keeps them fresh in the background while WoW runs (it starts with Windows). It only writes the Life on Azeroth Data folder in your AddOns folder. The prices are built here on GitHub every 20 minutes.
+
+- Another ruleset: paste the same line with ` -Ruleset Normal` (or PvP, Roleplay, "Roleplay PvP") added after `)))`, using this form: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Ruleset Normal`
+- Remove it: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Uninstall`
+- Use either the app or the updater, not both.
+
+**Mac:** there's no app yet, but you can fetch prices by hand in Terminal. Pick your region (`us`, `eu`, `kr`, `tw`) and ruleset (`0` PvP, `1` Normal, `2` Roleplay, `3` Roleplay PvP), here EU Normal:
+
+```sh
+cd "/Applications/World of Warcraft/_forever_/Interface/AddOns" && mkdir -p LifeOnAzeroth_Data && curl -fsSL https://github.com/sanredz/LifeOnAzeroth-Addon/releases/download/prices/LifeOnAzeroth_Data.toc -o LifeOnAzeroth_Data/LifeOnAzeroth_Data.toc && curl -fsSL https://github.com/sanredz/LifeOnAzeroth-Addon/releases/download/prices/Data-eu-1.lua.gz | gunzip > LifeOnAzeroth_Data/Data.lua
+```
+
+Run it again whenever you want newer prices, then `/reload`.
+
 ## Commands
 
 | Command | Does |
