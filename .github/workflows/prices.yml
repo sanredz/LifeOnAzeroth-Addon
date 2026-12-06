@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: '4,24,44 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['prices/**', '.github/workflows/prices.yml']
 
 permissions:
   contents: write
