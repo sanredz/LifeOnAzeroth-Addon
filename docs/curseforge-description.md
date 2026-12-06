@@ -61,6 +61,16 @@ The app isn't code signed, so Windows may say it's unrecognised the first time: 
 
 ![The companion app](https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/media/companion-2.png)
 
+### No app: the price updater
+
+If your antivirus won't let the app run, skip it. Open **PowerShell** (Start menu, type PowerShell) and paste:
+
+```
+irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1 | iex
+```
+
+It's a short script you can [read first](https://github.com/sanredz/LifeOnAzeroth-Addon/blob/main/prices/LifeOnAzerothPrices.ps1). It finds your game, reads your region and ruleset, and keeps prices fresh in the background while WoW runs. Other rulesets, removing it and a Mac command are on the [GitHub page](https://github.com/sanredz/LifeOnAzeroth-Addon#no-app-the-price-updater).
+
 ## Commands
 
 | Command | Does |
