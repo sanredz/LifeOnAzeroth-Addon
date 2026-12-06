@@ -141,7 +141,7 @@ function Update-Prices($s, [switch]$Force) {
   $r = New-Object IO.StreamReader($tmp)
   try { [void]$r.Read($head, 0, 12) } finally { $r.Dispose() }
   if ((New-Object string (,$head)) -ne 'LOA_DATA = {') { Remove-Item $tmp; throw 'The downloaded price file looks broken. Trying again later.' }
-  if (Test-Path $file) { [IO.File]::Replace($tmp, $file, $null) } else { [IO.File]::Move($tmp, $file) }
+  Move-Item -LiteralPath $tmp -Destination $file -Force
   $iface = '## Interface: 11509'
   $mtoc = Join-Path $forever 'Interface\AddOns\LifeOnAzeroth_Market\LifeOnAzeroth_Market.toc'
   if (Test-Path $mtoc) { $l = Get-Content $mtoc | Where-Object { $_ -like '## Interface:*' } | Select-Object -First 1; if ($l) { $iface = $l.Trim() } }
