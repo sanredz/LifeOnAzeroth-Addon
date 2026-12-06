@@ -1,0 +1,38 @@
+name: Prices
+
+on:
+  schedule:
+    - cron: '4,24,44 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prices
+  cancel-in-progress: false
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Previous stamps
+        run: |
+          mkdir -p out
+          curl -fsSL -o out/latest.json "https://github.com/$GITHUB_REPOSITORY/releases/download/prices/latest.json" || echo '{}' > out/latest.json
+      - run: node prices/build.mjs out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s out/changed.txt ]; then echo "Nothing new"; exit 0; fi
+          if ! gh release view prices >/dev/null 2>&1; then
+            gh release create prices --prerelease --latest=false --title "Prices (updated automatically)" --notes "Auction house prices for the Life on Azeroth Market, rebuilt every 20 minutes when new prices are in. Used by the no-install price updater (prices/LifeOnAzerothPrices.ps1). Not a release of the addon or the app."
+          fi
+          xargs -a out/changed.txt gh release upload prices --clobber
+          gh release upload prices out/latest.json --clobber
