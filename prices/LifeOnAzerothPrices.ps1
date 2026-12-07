@@ -1,4 +1,4 @@
-param([switch]$Loop, [switch]$Once, [switch]$Uninstall, [string]$Wow = '', [string]$Region = '', [string]$Ruleset = '')
+param([switch]$Loop, [switch]$Once, [switch]$Uninstall, [switch]$Pause, [string]$Wow = '', [string]$Region = '', [string]$Ruleset = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -12,6 +12,7 @@ $Self = Join-Path $Dir 'LifeOnAzerothPrices.ps1'
 $Ini = Join-Path $Dir 'prices.ini'
 $Log = Join-Path $Dir 'prices.log'
 $Link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Life on Azeroth prices.lnk'
+$Remove = Join-Path ([Environment]::GetFolderPath('Programs')) 'Remove Life on Azeroth prices.lnk'
 $Sets = @('PvP', 'Normal', 'Roleplay', 'Roleplay PvP')
 $Regions = @('us', 'eu', 'kr', 'tw')
 
@@ -226,6 +227,12 @@ function Install {
   $lnk.WindowStyle = 7
   $lnk.Description = 'Life on Azeroth price updater'
   $lnk.Save()
+  $rm = $sh.CreateShortcut($Remove)
+  $rm.TargetPath = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $rm.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Self`" -Uninstall -Pause"
+  $rm.WorkingDirectory = $Dir
+  $rm.Description = 'Stops and removes the Life on Azeroth price updater'
+  $rm.Save()
   Write-Host 'Downloading prices...'
   try { $msg = Update-Prices $s -Force; Write-Host $msg -ForegroundColor Green; Write-Log $msg }
   catch { Write-Host ('Could not download prices right now: ' + $_.Exception.Message) -ForegroundColor Red; Write-Host 'It tries again by itself in a few minutes.' }
@@ -234,16 +241,17 @@ function Install {
   Write-Host 'Done. It runs quietly in the background and starts with Windows.' -ForegroundColor Green
   Write-Host 'It checks for new prices every 20-30 minutes while WoW is running.'
   Write-Host "Region and ruleset are read from your game. Settings: $Ini"
-  Write-Host 'To remove it, run:'
-  Write-Host '  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Uninstall'
+  Write-Host 'To stop and remove it, search the Start menu for "Remove Life on Azeroth prices".'
 }
 
 function Uninstall-Updater {
   Remove-Item $Link -ErrorAction SilentlyContinue
+  Remove-Item $Remove -ErrorAction SilentlyContinue
   Remove-Item $Self -ErrorAction SilentlyContinue
   Stop-Loops
   Remove-Item $Ini, $Log -ErrorAction SilentlyContinue
   Write-Host 'Removed the Life on Azeroth price updater. The prices you have stay in the game.' -ForegroundColor Green
+  if ($Pause) { Write-Host 'You can close this window.'; [void][Console]::ReadKey($true) }
 }
 
 if ($Uninstall) { Uninstall-Updater }

@@ -59,7 +59,7 @@ irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/Li
 It's a short script you can [read first](prices/LifeOnAzerothPrices.ps1). It finds your game, reads your region and ruleset from it, downloads the prices and keeps them fresh in the background while WoW runs (it starts with Windows). It only writes the Life on Azeroth Data folder in your AddOns folder. The prices are built here on GitHub within minutes of new auction data.
 
 - Another ruleset: paste the same line with ` -Ruleset Normal` (or PvP, Roleplay, "Roleplay PvP") added after `)))`, using this form: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Ruleset Normal`
-- Remove it: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Uninstall`
+- Stop and remove it: search the Start menu for **Remove Life on Azeroth prices**. Or paste: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Uninstall`
 - Use either the app or the updater, not both.
 
 **Mac:** there's no app yet, but you can fetch prices by hand in Terminal. Pick your region (`us`, `eu`, `kr`, `tw`) and ruleset (`0` PvP, `1` Normal, `2` Roleplay, `3` Roleplay PvP), here EU Normal:
