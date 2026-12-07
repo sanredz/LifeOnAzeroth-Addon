@@ -539,9 +539,24 @@ function NS.trend(id, hk, days)
   local c = trendCache[ck]
   if c and c.src == v and c.at == t[li] then return c.pct, c.fit end
   local from = t[li] - (days or 7) * 86400
-  local xs, ys = {}, {}
+  local B, keys = {}, {}
   for i = 1, #v do
-    if v[i] and v[i] > 0 and t[i] and t[i] >= from then xs[#xs + 1] = t[i] ys[#ys + 1] = math.log(v[i]) end
+    if v[i] and v[i] > 0 and t[i] and t[i] >= from then
+      local k = math.floor((t[i] - from) / 21600)
+      if not B[k] then B[k] = { ts = 0, ls = {} } keys[#keys + 1] = k end
+      local b = B[k]
+      b.ts = b.ts + t[i]
+      b.ls[#b.ls + 1] = math.log(v[i])
+    end
+  end
+  table.sort(keys)
+  local xs, ys = {}, {}
+  for _, k in ipairs(keys) do
+    local b = B[k]
+    table.sort(b.ls)
+    local m = #b.ls
+    xs[#xs + 1] = b.ts / m
+    ys[#ys + 1] = m % 2 == 1 and b.ls[(m + 1) / 2] or (b.ls[m / 2] + b.ls[m / 2 + 1]) / 2
   end
   local n = #xs
   if n < 8 or xs[n] - xs[1] < 3 * 86400 then trendCache[ck] = { src = v, at = t[li] } return nil end
@@ -549,7 +564,7 @@ function NS.trend(id, hk, days)
   for a = 1, n - 1 do
     for b = a + 1, n do
       local dx = xs[b] - xs[a]
-      if dx > 0 then
+      if dx >= 86400 then
         local d = (ys[b] - ys[a]) / dx
         sl[#sl + 1] = d
         if d > 0 then up = up + 1 elseif d < 0 then dn = dn + 1 end
