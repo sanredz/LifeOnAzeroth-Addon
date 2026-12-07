@@ -137,14 +137,54 @@ end
 NS.RULESETS = { "PvP", "Normal", "Roleplay", "Roleplay PvP" }
 NS.RULESET_SHORT = { PvP = "PvP", Normal = "Normal", Roleplay = "RP", ["Roleplay PvP"] = "RP-PvP" }
 
-function NS.detectRuleset()
-  local ok, name = pcall(GetRealmName)
-  name = ok and type(name) == "string" and string.lower(name) or ""
+local function rulesetOf(name)
+  name = type(name) == "string" and string.lower(name) or ""
   if name == "" then return nil end
   if string.find(name, "rppvp", 1, true) or string.find(name, "rp-pvp", 1, true) or string.find(name, "rp pvp", 1, true) then return "Roleplay PvP" end
   if string.find(name, "pvp", 1, true) then return "PvP" end
   if string.find(name, "rp", 1, true) or string.find(name, "roleplay", 1, true) then return "Roleplay" end
   return "Normal"
+end
+
+local function realmId(guid)
+  return type(guid) == "string" and string.match(guid, "^Player%-(%d+)%-") or nil
+end
+
+local function realmName()
+  local ok, name = pcall(GetRealmName)
+  if ok and type(name) == "string" and name ~= "" then return name end
+  if GetNormalizedRealmName then
+    ok, name = pcall(GetNormalizedRealmName)
+    if ok and type(name) == "string" and name ~= "" then return name end
+  end
+end
+
+local function knownRuleset(rid)
+  local db = NS.db
+  if not db or not rid then return nil end
+  local m = type(db.realmRs) == "table" and db.realmRs[rid]
+  if m then return m end
+  for k, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+    if type(c) == "table" and realmId(c.guid or k) == rid then
+      local rs = rulesetOf(c.realm)
+      if rs then return rs end
+      local d = type(c.house) == "string" and tonumber(string.match(c.house, "^([0-3])[AH]$"))
+      if d then return NS.RULESETS[d + 1] end
+    end
+  end
+end
+
+function NS.detectRuleset()
+  local rid = realmId(NS.charId())
+  local rs = rulesetOf(realmName())
+  if rs then
+    if NS.db and rid then
+      NS.db.realmRs = type(NS.db.realmRs) == "table" and NS.db.realmRs or {}
+      NS.db.realmRs[rid] = rs
+    end
+    return rs
+  end
+  return knownRuleset(rid)
 end
 
 NS.FACTIONS = { A = "Alliance", H = "Horde", B = "Blackwater" }
