@@ -159,6 +159,7 @@ local function rec(e)
   local _, k = L.me()
   if not db or not k then return end
   e.c = k
+  e.r = now()
   db.ledger[#db.ledger + 1] = e
   if NS.OnLedgerChanged then NS.OnLedgerChanged() end
 end
@@ -330,7 +331,7 @@ local function scanMail()
       local arrived = t0 - math.floor((MAIL_DAYS - daysLeft) * 86400)
       local hour = math.floor(arrived / 3600)
       local okI, invType, itemName, who, bid, buyout, deposit, consignment, _, _, _, count = pcall(GetInboxInvoiceInfo, i)
-      local e
+      local e, subj
       if okI and invType == "seller" and itemName then
         e = { k = "sold", name = itemName, id = L.IdByName(itemName), n = count or 1, g = bid or 0, d = deposit or 0, cut = consignment or 0, who = who }
       elseif okI and invType == "buyer" and itemName then
@@ -340,13 +341,18 @@ local function scanMail()
         local kind = nm and "expired"
         if not nm and removed then nm = subject:match(removed) kind = nm and "cancelled" end
         if nm then
+          local base, cnt = nm:match("^(.-) %((%d+)%)$")
+          if base then nm = base end
           local okG, gname, gid, _, gcount = pcall(GetInboxItem, i, 1)
-          e = { k = kind, name = gname or nm, id = (okG and gid) or L.IdByName(nm), n = (okG and gcount) or 1 }
+          if not okG then gname, gid, gcount = nil, nil, nil end
+          e = { k = kind, name = gname or nm, id = gid or L.IdByName(nm), n = gcount or tonumber(cnt) or 1 }
+          subj = nm
         end
       end
       if e then
         e.t = arrived
-        local key = table.concat({ e.k, e.name or "", e.n or 0, e.g or 0, mny or 0, sender or "" }, "|")
+        local key = table.concat({ e.k, e.name or "", e.n or 0, e.g or 0, sender or "" }, "|")
+        if subj then key = table.concat({ e.k, subj, sender or "" }, "|") end
         local g = found[key]
         if not g then g = {} found[key] = g end
         g[#g + 1] = { hour, e }
@@ -373,6 +379,85 @@ local function scanMail()
   end
 end
 
+local function fixMailKeys()
+  local db = L.db()
+  if not db or db.mailKeys2 then return end
+  local ledger = db.ledger
+  local function split(name)
+    local base, cnt = (name or ""):match("^(.-) %((%d+)%)$")
+    return base, tonumber(cnt)
+  end
+  for _, e in ipairs(ledger) do
+    if e.k == "expired" or e.k == "cancelled" then
+      local base, cnt = split(e.name)
+      if base and (e.n or 1) == 1 then
+        e.name, e.n = base, cnt
+        e.id = e.id or L.IdByName(base)
+      end
+    end
+  end
+  local groups, out = {}, {}
+  for key, hs in pairs(db.mailSeen) do
+    local p = {}
+    for part in string.gmatch(key .. "|", "([^|]*)|") do p[#p + 1] = part end
+    if #p >= 6 then
+      local k, name, n, g, sender = p[1], table.concat(p, "|", 2, #p - 4), p[#p - 3], p[#p - 2], p[#p]
+      local nk
+      if k == "expired" or k == "cancelled" then
+        local base, cnt = split(name)
+        if base and n == "1" then name, n = base, tostring(cnt) end
+        nk = table.concat({ k, name, sender }, "|")
+      else
+        nk = table.concat({ k, name, n, g, sender }, "|")
+      end
+      local gr = groups[nk]
+      if not gr then gr = { lists = {}, k = k, name = name, n = n, g = g } groups[nk] = gr end
+      gr.lists[#gr.lists + 1] = hs
+    else
+      out[key] = hs
+    end
+  end
+  local gone = {}
+  for nk, gr in pairs(groups) do
+    local merged, used, dup = {}, {}, 0
+    for li, hs in ipairs(gr.lists) do
+      local before = #merged
+      for _, h in ipairs(hs) do
+        local hit
+        if li > 1 then
+          for i = 1, before do
+            if not used[i] and math.abs(merged[i] - h) <= 1 then hit = i break end
+          end
+        end
+        if hit then used[hit] = true dup = dup + 1 else merged[#merged + 1] = h end
+      end
+    end
+    out[nk] = merged
+    local plain = gr.k == "expired" or gr.k == "cancelled"
+    local function same(e)
+      if e.k ~= gr.k or (e.name or "") ~= gr.name or tostring(e.n or 0) ~= gr.n then return false end
+      return plain or tostring(e.g or 0) == gr.g
+    end
+    for i = #ledger, 1, -1 do
+      if dup == 0 then break end
+      local e = ledger[i]
+      if not gone[i] and same(e) then
+        for j = i - 1, 1, -1 do
+          local o = ledger[j]
+          if not gone[j] and same(o) and o.c == e.c and math.abs((o.t or 0) - (e.t or 0)) <= 7200 then
+            gone[i] = true
+            dup = dup - 1
+            break
+          end
+        end
+      end
+    end
+  end
+  for i = #ledger, 1, -1 do if gone[i] then table.remove(ledger, i) end end
+  db.mailSeen = out
+  db.mailKeys2 = true
+end
+
 local function pruneMail()
   local db = L.db()
   if not db then return end
@@ -394,6 +479,7 @@ end
 function L.Init()
   L.RecordGold()
   C_Timer.After(3, function() pcall(L.RecordWorth, true) end)
+  pcall(fixMailKeys)
   pruneMail()
   hookPosts()
   f:RegisterEvent("PLAYER_ENTERING_WORLD")

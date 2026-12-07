@@ -409,28 +409,28 @@ local function buildPort(parent)
   v:SetPoint("BOTTOMRIGHT", -16, 16)
   local gold = box(v, "Net worth")
   gold:SetPoint("TOPLEFT")
-  gold:SetSize(620, 228)
+  gold:SetSize(620, 248)
   gold.who = NS.segmented(gold, { "Me", "All" }, function(k) NS.db.goldWho = k NS.PaintViews() end, 84)
   gold.who:SetPoint("TOPRIGHT", -8, -6)
   gold.who.buttons[1].label:SetText("This character")
   gold.who.buttons[2].label:SetText("All characters")
   gold.now = NS.text(gold, 12, NS.COL.ink2)
-  gold.now:SetPoint("TOPLEFT", 12, -32)
+  gold.now:SetPoint("TOPLEFT", 12, -44)
   gold.chart = NS.Chart.New(gold)
-  gold.chart:SetPoint("TOPLEFT", gold, "TOPLEFT", 8, -54)
+  gold.chart:SetPoint("TOPLEFT", gold, "TOPLEFT", 8, -66)
   gold.chart:SetPoint("BOTTOMRIGHT", gold, "BOTTOMRIGHT", -8, 8)
   v.gold = gold
   local stats = CreateFrame("Frame", nil, v)
   stats:SetPoint("TOPLEFT", gold, "TOPRIGHT", 12, 0)
   stats:SetPoint("TOPRIGHT", 0, 0)
-  stats:SetHeight(228)
+  stats:SetHeight(248)
   v.st = {}
   local labels = { "SOLD ON THE AH", "DEPOSITS LOST", "NET FROM SELLING", "BOUGHT ON THE AH" }
   for i, lb in ipairs(labels) do
     local s = statBox(stats, lb)
     local col, rowI = (i - 1) % 2, math.floor((i - 1) / 2)
-    s:SetPoint("TOPLEFT", stats, "TOPLEFT", col * 202, -rowI * 116)
-    s:SetSize(196, 110)
+    s:SetPoint("TOPLEFT", stats, "TOPLEFT", col * 202, -rowI * 127)
+    s:SetSize(196, 121)
     v.st[i] = s
   end
   local cols = {
@@ -504,7 +504,7 @@ local function paintPort(v)
     series[2] = { name = "Gold", t = gt, v = gv, unit = "coin", color = BLUE }
   end
   v.gold.chart:Draw(series, { span = 0, abs = true, fill = true, emptyText = "Your gold and items are saved from now on. Check back after you play a bit." })
-  local list, tot = V.stats()
+  local list, tot = V.stats(who == "All")
   v.st[1].v:SetText(NS.coin(math.floor(tot.sold)))
   v.st[2].v:SetText(NS.coin(math.floor(tot.lost)))
   local net = tot.sold - tot.lost

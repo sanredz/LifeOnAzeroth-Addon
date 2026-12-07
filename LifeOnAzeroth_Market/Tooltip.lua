@@ -12,9 +12,9 @@ end
 
 NS.TIP_LINES = {
   { key = "typical", label = "Typical price", sample = "1s 20c", on = true },
-  { key = "cheapest", label = "Cheapest listed", sample = "98c", on = false, note = "The lowest price on your auction house at the last update" },
+  { key = "cheapest", label = "Cheapest listed", sample = "98c", on = false, note = "The lowest price at the last update. Shows the typical price instead when cheapest is your main price." },
   { key = "stack", label = "Stack price", sample = "24s", on = true, note = "Only when the item is a stack" },
-  { key = "trend", label = "Trend, 7 days", sample = "+7%", on = false, note = "Typical price over the last day against a week ago" },
+  { key = "trend", label = "Trend, 7 days", sample = "Rising +7%", on = false, note = "Which way the price is heading, per week.", help = { "What is the trend?", "Not just today's price against last week's. It looks at every price from the last 7 days and works out the direction they are moving in, without letting a few odd auctions or a short spike throw it off.", "Rising or Falling shows how fast, per week. Steady means prices move around without a clear direction." } },
   { key = "perDay", label = "Sold per day", sample = "312", on = true },
   { key = "chance", label = "Sell rate", sample = "87%", on = false, note = "Share of finished auctions that sold, last 7 days" },
 }
@@ -51,17 +51,23 @@ end
 
 local ROW = {
   typical = function(tooltip, x)
-    tooltip:AddDoubleLine("Typical price", NS.coin(x.l[1]), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1)
+    local p, label = NS.mainPrice(x.l)
+    tooltip:AddDoubleLine(label, NS.coin(p), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1)
   end,
   cheapest = function(tooltip, x)
-    if x.l[2] and x.l[2] > 0 then tooltip:AddDoubleLine("Cheapest listed", NS.coin(x.l[2]), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1) end
+    local p = NS.mainPrice(x.l)
+    if p ~= x.l[1] then
+      tooltip:AddDoubleLine("Typical price", NS.coin(x.l[1]), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1)
+    elseif x.l[2] and x.l[2] > 0 then
+      tooltip:AddDoubleLine("Cheapest listed", NS.coin(x.l[2]), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1)
+    end
   end,
   trend = function(tooltip, x)
-    local v = x.rs and NS.trend(x.id, x.rs, 7)
-    if v then tooltip:AddDoubleLine("Trend, 7 days", NS.pctColored(v), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1) end
+    local txt = x.rs and NS.trendText(NS.trend(x.id, x.rs, 7))
+    if txt then tooltip:AddDoubleLine("Trend, 7 days", txt, x.gd[1], x.gd[2], x.gd[3], 1, 1, 1) end
   end,
   stack = function(tooltip, x)
-    if x.n > 1 then tooltip:AddDoubleLine("Stack of " .. x.n, NS.coin(x.l[1] * x.n), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1) end
+    if x.n > 1 then tooltip:AddDoubleLine("Stack of " .. x.n, NS.coin(NS.mainPrice(x.l) * x.n), x.gd[1], x.gd[2], x.gd[3], 1, 1, 1) end
   end,
   perDay = function(tooltip, x)
     local okF, perDay, _, sales = pcall(NS.Value.flow, x.id, x.rs)

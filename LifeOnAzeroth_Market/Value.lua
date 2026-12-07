@@ -246,14 +246,15 @@ function V.holdings(scope)
   return out
 end
 
-function V.stats()
+function V.stats(all)
   local db = NS.db
+  local me = not all and NS.Ledger and select(2, NS.Ledger.me())
   local by = {}
   local tot = { sold = 0, deps = 0, lost = 0, bought = 0, posts = 0, sales = 0 }
   for _, e in ipairs(db and db.ledger or {}) do
     local id = e.id or (NS.Ledger and NS.Ledger.IdByName(e.name))
     local key = id or e.name
-    if key then
+    if key and (all or e.c == me) then
       local s = by[key]
       if not s then s = { id = id, name = e.name, posts = 0, posted = 0, deps = 0, sold = 0, soldN = 0, sales = 0, expired = 0, cancelled = 0, bought = 0, boughtN = 0, last = 0 } by[key] = s end
       s.last = math.max(s.last, e.t or 0)
@@ -379,16 +380,47 @@ function V.worthSeries(all)
       for i, w in ipairs(c.worth or {}) do ev[#ev + 1] = { w[1], key, "w", w[2], w[3], i } end
     end
   end
+  local HOURS = { 12, 24, 48 }
+  local nowT = time()
+  for _, e in ipairs(db and db.ledger or {}) do
+    if e.c and (all or e.c == me) and e.id then
+      if e.k == "post" and e.p and (e.n or 0) > 0 then
+        ev[#ev + 1] = { e.t or 0, e.c, "p", e.id, e.n, -1, e.p }
+        local gone = (e.t or 0) + ((HOURS[e.dur or 3] or 48) + 30 * 24) * 3600
+        if gone < nowT then ev[#ev + 1] = { gone, e.c, "x", e.id, e.n, -1 } end
+      elseif e.k == "sold" or e.k == "expired" or e.k == "cancelled" then
+        ev[#ev + 1] = { e.r or e.t or 0, e.c, "x", e.id, e.n or 1, -1 }
+      end
+    end
+  end
   table.sort(ev, function(a, b) if a[1] ~= b[1] then return a[1] < b[1] end return a[6] < b[6] end)
   local G, I, X = {}, {}, {}
+  local open, listed = {}, 0
   local t, net, liquid = {}, {}, {}
   for _, e in ipairs(ev) do
-    if e[3] == "g" then G[e[2]] = e[4] else I[e[2]] = e[4] X[e[2]] = e[5] or 0 end
+    if e[3] == "g" then G[e[2]] = e[4]
+    elseif e[3] == "w" then I[e[2]] = e[4] X[e[2]] = e[5] or 0
+    else
+      local ok = e[2] .. ":" .. e[4]
+      local o = open[ok]
+      if not o then o = { n = 0, v = 0 } open[ok] = o end
+      if e[3] == "p" then
+        local add = e[5] * e[7] * 0.95
+        o.n, o.v = o.n + e[5], o.v + add
+        listed = listed + add
+      elseif o.n > 0 then
+        local take = math.min(e[5], o.n)
+        local sub = o.v * take / o.n
+        o.n, o.v = o.n - take, o.v - sub
+        listed = listed - sub
+      end
+    end
     local g, i = 0, 0
     for k, v in pairs(G) do g = g + v + (X[k] or 0) end
     for k, v in pairs(X) do if G[k] == nil then g = g + v end end
     for _, v in pairs(I) do i = i + v end
-    if #t > 0 and t[#t] == e[1] then
+    i = i + math.floor(math.max(0, listed) + 0.5)
+    if #t > 0 and e[1] - t[#t] <= 10 then
       net[#net], liquid[#liquid] = g + i, g
     else
       t[#t + 1], net[#net + 1], liquid[#liquid + 1] = e[1], g + i, g

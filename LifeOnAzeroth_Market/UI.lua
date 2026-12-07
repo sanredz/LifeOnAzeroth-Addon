@@ -1,6 +1,6 @@
 local ADDON, NS = ...
 
-local W, H = 1060, 640
+local W, H = 1060, 660
 local SIDE_W = 340
 local st = { series = { { kind = "idx", key = "F100" } } }
 NS.st = st
@@ -532,7 +532,7 @@ local function buildSearch(f)
         local qc = NS.QC[h[2][2]] or NS.COL.ink
         r.nm:SetTextColor(qc[1], qc[2], qc[3])
         r.nm:SetText(h[2][1])
-        r.pr:SetText(h[3] and NS.coin(h[3][1]) or NS.color(NS.COL.muted, "not listed now"))
+        r.pr:SetText(h[3] and NS.coin((NS.mainPrice(h[3]))) or NS.color(NS.COL.muted, "not listed now"))
         r.ch:SetText(h[3] and h[3][5] and NS.pctColored(h[3][5]) or "")
         r:Show()
       end
@@ -754,18 +754,18 @@ local function build()
   cz:SetScript("OnLeave", function(self) NS.setBorderColor(self, NS.COL.frame, 1) self.t:SetTextColor(NS.COL.ink2[1], NS.COL.ink2[2], NS.COL.ink2[3]) GameTooltip:Hide() end)
   f.customize = cz
   local ab = CreateFrame("Button", nil, f)
-  ab:SetSize(108, 28)
-  ab:SetPoint("RIGHT", cz, "LEFT", -8, 0)
-  NS.fill(ab, NS.COL.up[1], NS.COL.up[2], NS.COL.up[3], 0.1):SetAllPoints()
+  ab:SetSize(92, 18)
+  ab:SetPoint("LEFT", kick, "RIGHT", 12, 0)
+  NS.fill(ab, NS.COL.up[1], NS.COL.up[2], NS.COL.up[3], 0.08):SetAllPoints()
   NS.border(ab, NS.COL.up, 0.4)
-  ab.t = NS.text(ab, 13, NS.COL.up)
+  ab.t = NS.text(ab, 11, NS.COL.up)
   ab.t:SetPoint("CENTER")
   ab.t:SetText("App update")
   ab:Hide()
   f.appBtn = ab
   local ap = CreateFrame("Frame", nil, f)
   ap:SetWidth(380)
-  ap:SetPoint("TOPRIGHT", ab, "BOTTOMRIGHT", 0, -8)
+  ap:SetPoint("TOPLEFT", ab, "BOTTOMLEFT", 0, -8)
   ap:SetFrameLevel(f:GetFrameLevel() + 50)
   ap:EnableMouse(true)
   NS.fill(ap, 0.071, 0.055, 0.035, 0.98):SetAllPoints()
@@ -820,6 +820,8 @@ local function build()
     local hk = (rsKey or string.sub(cur, 1, 1)) .. (facKey or string.sub(cur, 2, 2))
     if LOA_DATA and LOA_DATA.houses and not LOA_DATA.houses[hk] then hk = (rsKey or string.sub(cur, 1, 1)) .. "A" end
     NS.db.house = (hk == NS.myHouse()) and "auto" or hk
+    NS.db.houses = NS.db.houses or {}
+    NS.db.houses[hk] = time()
     if NS.CloseItem then NS.CloseItem() end
     NS.Refresh()
   end

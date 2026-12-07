@@ -241,7 +241,28 @@ local function rowItem(S, d)
   b.val:SetPoint("RIGHT", -10, 0)
   b.val:SetJustifyH("RIGHT")
   b.val:SetText(d.sample or "")
-  b.label:SetPoint("RIGHT", b.val, "LEFT", -8, 0)
+  if d.help then
+    local q = CreateFrame("Button", nil, b)
+    q:SetSize(16, 16)
+    q:SetPoint("RIGHT", b.val, "LEFT", -6, 0)
+    q:SetFrameLevel(b:GetFrameLevel() + 3)
+    NS.border(q, NS.COL.gold, 0.5)
+    q.t = NS.text(q, 10, NS.COL.gold)
+    q.t:SetPoint("CENTER", 0, 0)
+    q.t:SetText("?")
+    q:SetScript("OnEnter", function(self)
+      NS.setBorderColor(self, NS.COL.gold, 1)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(d.help[1], NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+      for i = 2, #d.help do GameTooltip:AddLine(d.help[i], 1, 1, 1, true) end
+      GameTooltip:Show()
+    end)
+    q:SetScript("OnLeave", function(self) NS.setBorderColor(self, NS.COL.gold, 0.5) GameTooltip:Hide() end)
+    q:SetScript("OnClick", function() end)
+    b.label:SetPoint("RIGHT", q, "LEFT", -6, 0)
+  else
+    b.label:SetPoint("RIGHT", b.val, "LEFT", -8, 0)
+  end
   b.def = d
   function b:SetOn(on)
     self.on = on
@@ -444,12 +465,12 @@ function NS.BuildCustomize(host)
     end
   end
 
-  local colsHead = heading(P, "Your Items table", -312)
+  local colsHead = heading(P, "Your Items table", -376)
   local colHint = NS.text(P, 11, NS.COL.muted)
-  colHint:SetPoint("TOPLEFT", 0, -340)
+  colHint:SetPoint("TOPLEFT", 0, -404)
   colHint:SetText("Click to show or hide \194\183 drag to move")
   local itemChip = chipItem(P, { key = "item", label = "ITEM" })
-  itemChip:SetPoint("TOPLEFT", 0, -362)
+  itemChip:SetPoint("TOPLEFT", 0, -426)
   itemChip:SetOn(true)
   itemChip:SetAlpha(0.6)
   itemChip:EnableMouse(false)
@@ -466,17 +487,63 @@ function NS.BuildCustomize(host)
     end)
   end
   local colReset = smallButton(P, "Reset", 60)
-  colReset:SetPoint("TOPRIGHT", 0, -336)
+  colReset:SetPoint("TOPRIGHT", 0, -400)
   colReset:SetScript("OnClick", function() NS.db.itemCols = nil changed("cols") end)
 
-  local accHead = heading(P, "Opening the Market", -440)
+  local accHead = heading(P, "General", -504)
   local mm = toggleRow(P, "Show the coin button on the minimap", function() return not NS.db.minimap.hide end, function(v)
     NS.db.minimap.hide = not v
     if NS.minimapButton then NS.minimapButton:SetShown(v) end
   end)
-  mm:SetPoint("TOPLEFT", 0, -468)
+  mm:SetPoint("TOPLEFT", 0, -532)
+
+  local mpLabel = NS.text(P, 12, NS.COL.ink2)
+  mpLabel:SetPoint("TOPLEFT", 0, -568)
+  mpLabel:SetText("Main price")
+  local mpSeg = NS.segmented(P, { "typical", "cheapest" }, function(k)
+    NS.db.mainPrice = k == "cheapest" and "cheapest" or nil
+    changed("tip")
+    if NS.Refresh then NS.Refresh() end
+    if NS.CloseItem then NS.CloseItem() end
+  end, 96)
+  mpSeg:SetPoint("LEFT", mpLabel, "LEFT", 150, 0)
+  mpSeg.buttons[1].label:SetText("Typical")
+  mpSeg.buttons[2].label:SetText("Cheapest")
+  local mpHint = NS.text(P, 11, NS.COL.muted)
+  mpHint:SetPoint("LEFT", mpSeg, "RIGHT", 10, 0)
+  mpHint:SetText("Used in tooltips, search and item pages")
+
+  local hLabel = NS.text(P, 12, NS.COL.ink2)
+  hLabel:SetPoint("TOPLEFT", 0, -602)
+  hLabel:SetText("Your auction house")
+  local function pickHouse(rs, fac)
+    local cur = NS.housePick()
+    if rs == "auto" then NS.setHousePick(nil)
+    else
+      local base = cur or NS.detectedHouse() or "0A"
+      NS.setHousePick((rs or string.sub(base, 1, 1)) .. (fac or string.sub(base, 2, 2)))
+    end
+    NS.db.house = "auto"
+    changed("tip")
+    if NS.CloseItem then NS.CloseItem() end
+    if NS.Refresh then NS.Refresh() end
+  end
+  local hRs = NS.segmented(P, { "auto", "0", "1", "2", "3" }, function(k) pickHouse(k, nil) end, 54)
+  hRs:SetPoint("LEFT", hLabel, "LEFT", 150, 0)
+  local rsText = { auto = "Auto", ["0"] = "PvP", ["1"] = "Normal", ["2"] = "RP", ["3"] = "RP-PvP" }
+  for _, b in ipairs(hRs.buttons) do b.label:SetText(rsText[b.key]) end
+  local hFac = NS.segmented(P, { "A", "H" }, function(k) if NS.housePick() then pickHouse(nil, k) else pickHouse(string.sub(NS.detectedHouse() or "0A", 1, 1), k) end end, 66)
+  hFac:SetPoint("LEFT", hRs, "RIGHT", 8, 0)
+  hFac.buttons[1].label:SetText("Alliance")
+  hFac.buttons[2].label:SetText("Horde")
+  local hHint = NS.text(P, 11, NS.COL.muted)
+  hHint:SetPoint("TOPLEFT", 0, -628)
+  hHint:SetPoint("RIGHT", P, "RIGHT", 0, 0)
+  hHint:SetJustifyH("LEFT")
+  hHint:SetWordWrap(true)
+
   local acc = NS.text(P, 11, NS.COL.muted)
-  acc:SetPoint("TOPLEFT", 0, -492)
+  acc:SetPoint("TOPLEFT", 0, -652)
   acc:SetPoint("RIGHT", P, "RIGHT", 0, 0)
   acc:SetWordWrap(true)
   acc:SetJustifyH("LEFT")
@@ -484,6 +551,16 @@ function NS.BuildCustomize(host)
   function P:Repaint(what)
     master:Sync()
     mm:Sync()
+    mpSeg:Select(NS.db.mainPrice == "cheapest" and "cheapest" or "typical")
+    local pk, det = NS.housePick(), NS.detectedHouse()
+    local eff = pk or det
+    hRs:Select(pk and string.sub(pk, 1, 1) or "auto")
+    hFac:Select(eff and string.sub(eff, 2, 2))
+    if pk then
+      hHint:SetText("Set by hand for this character. Detected: " .. (det and NS.houseName(det) or "unknown") .. ". Price history for it is added with the next update.")
+    else
+      hHint:SetText("Detected from your realm: " .. (det and NS.houseName(det) or "unknown") .. ". Pick yours if this is wrong.")
+    end
     local tipOn = NS.db.tooltip ~= false
     titleRow:SetOn(NS.tipLineOn("title"))
     titleRow:SetAlpha(tipOn and (NS.tipLineOn("title") and 1 or 0.7) or 0.35)
@@ -516,7 +593,7 @@ local win
 function NS.ToggleCustomize(show)
   if not win then
     win = CreateFrame("Frame", "LifeOnAzerothCustomizeFrame", UIParent)
-    win:SetSize(660, 580)
+    win:SetSize(660, 712)
     win:SetPoint("CENTER", 0, 20)
     win:SetFrameStrata("DIALOG")
     win:SetToplevel(true)

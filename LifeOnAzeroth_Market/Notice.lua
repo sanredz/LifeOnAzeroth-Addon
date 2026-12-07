@@ -1,6 +1,6 @@
 local ADDON, NS = ...
 
-local NEED = "1.0.10"
+local NEED = "1.2.0"
 local URL = "https://github.com/sanredz/LifeOnAzeroth-Addon/releases/latest"
 
 local function verNum(v)
@@ -20,7 +20,7 @@ local frame
 
 local function build()
   local f = CreateFrame("Frame", "LifeOnAzerothCompanionNotice", UIParent)
-  f:SetSize(460, 232)
+  f:SetSize(460, 300)
   f:SetPoint("CENTER", 0, 120)
   f:SetFrameStrata("DIALOG")
   f:EnableMouse(true)
@@ -35,14 +35,14 @@ local function build()
   ic:SetPoint("TOPLEFT", 18, -16)
   local head = NS.text(f, 16, NS.COL.title, true)
   head:SetPoint("LEFT", ic, "RIGHT", 12, 0)
-  head:SetText("Download the new companion app")
+  head:SetText("Please update the companion app")
   local body = NS.text(f, 12, NS.COL.ink2)
   body:SetPoint("TOPLEFT", 18, -64)
   body:SetWidth(424)
   body:SetWordWrap(true)
   body:SetJustifyH("LEFT")
   body:SetSpacing(3)
-  body:SetText("Windows now blocks older versions of the Life on Azeroth Companion as a virus by mistake, so your prices stop updating. Download version " .. NEED .. " or newer, quit the old app from the tray and open the new one.")
+  body:SetText("Companion " .. NEED .. " is a big update to how prices reach you, so updating is highly recommended. It downloads ready-made price files in seconds, prices update within minutes, and antivirus programs flag it far less.\n\nDownload it from the link below, quit the old app from its tray icon and open the new one. If your antivirus still blocks it, the same page has a one-line price updater that needs no app.")
   local box = CreateFrame("EditBox", nil, f)
   box:SetPoint("BOTTOMLEFT", 18, 54)
   box:SetPoint("BOTTOMRIGHT", -18, 54)
@@ -84,5 +84,9 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function(self)
   self:UnregisterEvent("PLAYER_LOGIN")
-  if NS.oldCompanion() then C_Timer.After(3, NS.ShowCompanionNotice) end
+  if not NS.oldCompanion() or not NS.db then return end
+  local seen = tonumber(NS.db.companionNag) or 0
+  if time() - seen < 20 * 3600 then return end
+  NS.db.companionNag = time()
+  C_Timer.After(3, NS.ShowCompanionNotice)
 end)

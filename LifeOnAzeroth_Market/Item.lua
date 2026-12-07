@@ -501,7 +501,7 @@ function NS.DrawItem()
   if cur.rg ~= LOA_DATA.region then
     empty = "Price history is downloaded for " .. (NS.REGION_NAME[LOA_DATA.region] or "your region") .. " only. Pick another region in the companion app to see its history."
   elseif rs and V.nohist then
-    empty = "Price history for the " .. NS.houseName(rs) .. " auction house is only downloaded for houses you play on. Log in there and it is added with the next update."
+    empty = "Price history for the " .. NS.houseName(rs) .. " auction house is not downloaded yet. Type /reload and it is added with the next price update. If this is not your house, set yours in Customize."
   end
   c.chart:Draw(list, { span = span, abs = true, fill = true, emptyText = empty })
   local vol = c.vol
@@ -567,8 +567,9 @@ function NS.OpenItem(id, rg)
   end
   local l = NS.latest(rg, id)
   local _, rsName = NS.view()
-  c.pxLabel:SetText("Typical price \194\183 " .. (rsName and rg == LOA_DATA.region and (NS.houseName(rsName) .. " auction house") or (NS.REGION_NAME[rg] or rg)))
-  c.px:SetText(l and NS.coin(l[1]) or NS.color(NS.COL.muted, "Not listed right now"))
+  local mp, mpLabel = NS.mainPrice(l)
+  c.pxLabel:SetText((mpLabel or "Typical price") .. " \194\183 " .. (rsName and rg == LOA_DATA.region and (NS.houseName(rsName) .. " auction house") or (NS.REGION_NAME[rg] or rg)))
+  c.px:SetText(l and NS.coin(mp) or NS.color(NS.COL.muted, "Not listed right now"))
   c.pill:SetText(l and l[5] and (NS.pctColored(l[5]) .. NS.color(NS.COL.muted, "  24h")) or "")
   c.add:SetShown(rg == LOA_DATA.region and NS.hist(id) ~= nil)
   c.stats[1].v:SetText(l and NS.coin(math.min(l[2] > 0 and l[2] or l[1], l[1])) or "\226\128\147")

@@ -149,7 +149,40 @@ end
 
 NS.FACTIONS = { A = "Alliance", H = "Horde", B = "Blackwater" }
 
+function NS.charId()
+  local ok, g = pcall(UnitGUID, "player")
+  return ok and type(g) == "string" and g or nil
+end
+
+function NS.housePick()
+  local m, id = NS.db and NS.db.myHouse, NS.charId()
+  local k = type(m) == "table" and id and m[id]
+  if type(k) == "string" and string.match(k, "^[0-3][AH]$") then return k end
+end
+
+function NS.setHousePick(k)
+  local id = NS.charId()
+  if not NS.db or not id then return end
+  NS.db.myHouse = type(NS.db.myHouse) == "table" and NS.db.myHouse or {}
+  NS.db.myHouse[id] = k
+  local h = NS.myHouse()
+  if h then
+    NS.db.houses = NS.db.houses or {}
+    NS.db.houses[h] = time()
+  end
+end
+
 function NS.myHouse()
+  return NS.housePick() or NS.detectedHouse()
+end
+
+function NS.mainPrice(l)
+  if not l then return nil end
+  if NS.db and NS.db.mainPrice == "cheapest" and l[2] and l[2] > 0 then return l[2], "Cheapest listed" end
+  return l[1], "Typical price"
+end
+
+function NS.detectedHouse()
   local rs = NS.detectRuleset()
   local ok, fac = pcall(UnitFactionGroup, "player")
   local f = ok and fac == "Alliance" and "A" or ok and fac == "Horde" and "H" or nil
@@ -333,6 +366,7 @@ function NS.change(t, v, span)
   return 100 * (lv / v[bi] - 1)
 end
 
+local trendCache = {}
 function NS.trend(id, hk, days)
   local D, h = LOA_DATA, NS.hist(id, hk)
   local t = D and D.ht
@@ -340,19 +374,42 @@ function NS.trend(id, hk, days)
   local v = h.med
   local li = NS.lastVal(v)
   if not li or not t[li] then return nil end
-  local now, span = t[li], (days or 7) * 86400
-  local function mid(a, b)
-    local xs = {}
-    for i = 1, #v do
-      if v[i] and v[i] > 0 and t[i] and t[i] > a and t[i] <= b then xs[#xs + 1] = v[i] end
-    end
-    if #xs == 0 then return nil end
-    table.sort(xs)
-    return xs[math.floor((#xs + 1) / 2)]
+  local ck = (hk or "") .. "|" .. id .. "|" .. (days or 7)
+  local c = trendCache[ck]
+  if c and c.src == v and c.at == t[li] then return c.pct, c.fit end
+  local from = t[li] - (days or 7) * 86400
+  local xs, ys = {}, {}
+  for i = 1, #v do
+    if v[i] and v[i] > 0 and t[i] and t[i] >= from then xs[#xs + 1] = t[i] ys[#ys + 1] = math.log(v[i]) end
   end
-  local cur, old = mid(now - 86400, now), mid(now - span - 86400, now - span + 86400)
-  if not cur or not old then return nil end
-  return 100 * (cur / old - 1)
+  local n = #xs
+  if n < 8 or xs[n] - xs[1] < 3 * 86400 then trendCache[ck] = { src = v, at = t[li] } return nil end
+  local sl, up, dn = {}, 0, 0
+  for a = 1, n - 1 do
+    for b = a + 1, n do
+      local dx = xs[b] - xs[a]
+      if dx > 0 then
+        local d = (ys[b] - ys[a]) / dx
+        sl[#sl + 1] = d
+        if d > 0 then up = up + 1 elseif d < 0 then dn = dn + 1 end
+      end
+    end
+  end
+  if #sl == 0 then return nil end
+  table.sort(sl)
+  local m = #sl % 2 == 1 and sl[(#sl + 1) / 2] or (sl[#sl / 2] + sl[#sl / 2 + 1]) / 2
+  local pct = 100 * (math.exp(m * 7 * 86400) - 1)
+  local fit = (up - dn) / #sl
+  trendCache[ck] = { src = v, at = t[li], pct = pct, fit = fit }
+  return pct, fit
+end
+
+function NS.trendText(pct, fit)
+  if not pct then return nil end
+  if math.abs(pct) < 3 or math.abs(fit or 0) < 0.25 then return NS.color(NS.COL.muted, "Steady") end
+  local word = pct > 0 and "Rising " or "Falling "
+  local col = pct > 0 and NS.COL.up or NS.COL.dn
+  return NS.color(col, word .. (pct > 0 and "+" or "") .. string.format(math.abs(pct) >= 10 and "%.0f" or "%.1f", pct) .. "%") .. NS.color(NS.COL.muted, " a week")
 end
 
 function NS.pctText(v)
