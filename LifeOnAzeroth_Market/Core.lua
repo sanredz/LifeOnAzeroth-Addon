@@ -256,16 +256,137 @@ function NS.view()
   return D, nil
 end
 
-local idxCache = {}
+NS.IDX_START = 1795132800
+
+local function gear(c) return c[4] == 2 or c[4] == 4 end
+local IDX_TEST = {
+  TRADE = function(c) return c[4] == 7 end,
+  CONS = function(c) return c[4] == 0 end,
+  GEAR = function(c) return gear(c) and c[2] >= 2 end,
+  RECIPE = function(c) return c[4] == 9 end,
+  BAGS = function(c) return c[4] == 1 end,
+  ORE = function(c) return c[4] == 7 and c[5] == 7 end,
+  CLOTH = function(c) return c[4] == 7 and c[5] == 5 end,
+  LEATHER = function(c) return c[4] == 7 and c[5] == 6 end,
+  HERB = function(c) return c[4] == 7 and c[5] == 9 end,
+  ENCH = function(c) return c[4] == 7 and c[5] == 12 end,
+  ELEM = function(c) return c[4] == 7 and c[5] == 10 end,
+  MEAT = function(c) return c[4] == 7 and c[5] == 8 end,
+  POT = function(c) return c[4] == 0 and c[5] == 1 end,
+  ELIX = function(c) return c[4] == 0 and (c[5] == 2 or c[5] == 3) end,
+  FOOD = function(c) return c[4] == 0 and c[5] == 5 end,
+  BAND = function(c) return c[4] == 0 and c[5] == 7 end,
+  SCROLL = function(c) return c[4] == 0 and c[5] == 4 end,
+  BLUE = function(c) return gear(c) and c[2] >= 3 end,
+  WEAP = function(c) return c[4] == 2 and c[2] >= 2 end,
+  PETS = function(c) return c[4] == 15 and c[5] == 2 end,
+}
+for _, lo in ipairs({ 10, 20, 30, 40, 50 }) do
+  IDX_TEST["G" .. lo] = function(c) return gear(c) and c[2] == 2 and c[6] >= lo and c[6] < lo + 10 end
+end
+for _, sc in ipairs({ 1, 2, 3, 4, 5, 6, 8 }) do
+  IDX_TEST["R" .. sc] = function(c) return c[4] == 9 and c[5] == sc end
+end
+
+local function trimmedMean(L)
+  table.sort(L)
+  local cut = math.floor(#L / 10)
+  local s, n = 0, 0
+  for i = cut + 1, #L - cut do s = s + L[i] n = n + 1 end
+  return n > 0 and s / n or nil
+end
+
+local idxBuilt = {}
+local function buildIdx(V, rs, yield)
+  local D = NS.Ensure()
+  local t = D and D.ht
+  if not t or not V.hist then return nil end
+  local b0
+  for i = 1, #t do if t[i] >= NS.IDX_START then b0 = i break end end
+  if not b0 then b0 = 1 end
+  local top = {}
+  for id, l in pairs(V.lat or {}) do
+    if l[1] and l[1] > 0 and l[3] and l[3] > 0 then top[#top + 1] = { l[1] * l[3], id } end
+  end
+  table.sort(top, function(a, b) return a[1] > b[1] end)
+  local f100 = {}
+  for i = 1, math.min(100, #top) do f100[top[i][2]] = true end
+  local logs, cnt = {}, {}
+  local done = 0
+  for id, hs in pairs(V.hist) do
+    done = done + 1
+    if yield and done % 300 == 0 then yield() end
+    local c = D.cat[id]
+    if c then
+      local keys
+      for k, test in pairs(IDX_TEST) do
+        if test(c) then keys = keys or {} keys[#keys + 1] = k end
+      end
+      if f100[id] then keys = keys or {} keys[#keys + 1] = "F100" end
+      if keys then
+        local med = type(hs) == "string" and NS.decodeNums(string.match(hs, "^[^;]*"), 36)
+        local base
+        if med then
+          for _, k in ipairs(keys) do cnt[k] = (cnt[k] or 0) + 1 end
+          for i = b0, #t do
+            local p = med[i]
+            if p and p > 0 then
+              if not base then base = p end
+              local lg = math.log(p / base)
+              for _, k in ipairs(keys) do
+                local L = logs[k]
+                if not L then L = {} logs[k] = L end
+                local Li = L[i]
+                if not Li then Li = {} L[i] = Li end
+                Li[#Li + 1] = lg
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  local out = {}
+  for k, L in pairs(logs) do
+    local v = {}
+    for i = 1, #t do
+      local Li = L[i]
+      local m = Li and #Li >= 3 and trimmedMean(Li)
+      v[i] = m and 100 * math.exp(m) or false
+    end
+    out[k] = v
+  end
+  return out, cnt
+end
+
+local EMPTY = {}
+
+function NS.idxCount(key)
+  local _, rs = NS.view()
+  local c = idxBuilt[rs or ""]
+  return c and c.n and c.n[key]
+end
+local idxJob
+
 function NS.idx(key)
   local V, rs = NS.view()
-  if not V or not V.idx or not V.idx[key] then return nil end
-  local ck = (rs or "") .. "|" .. key
-  local c = idxCache[ck]
-  if c and c.src == V.idx[key] then return c.v end
-  local v = NS.decodeNums(V.idx[key], 10)
-  idxCache[ck] = { src = V.idx[key], v = v }
-  return v
+  if not V or not V.hist then return nil end
+  local c = idxBuilt[rs or ""]
+  if c and c.src == V.hist then return c.v[key] end
+  if not idxJob and CreateFrame then
+    local co = coroutine.create(function() return buildIdx(V, rs, coroutine.yield) end)
+    idxJob = CreateFrame("Frame")
+    idxJob:SetScript("OnUpdate", function(self)
+      local ok, res, cnt = coroutine.resume(co)
+      if not ok or coroutine.status(co) == "dead" then
+        self:SetScript("OnUpdate", nil)
+        idxJob = nil
+        idxBuilt[rs or ""] = { src = V.hist, v = ok and res or {}, n = ok and cnt or {} }
+        if NS.Refresh then NS.Refresh() end
+      end
+    end)
+  end
+  return EMPTY
 end
 
 function NS.sellCounts(id, hk)

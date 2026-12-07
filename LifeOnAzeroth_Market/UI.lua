@@ -13,7 +13,7 @@ function NS.seriesData(s)
   local d = D()
   if s.kind == "idx" then
     local def = NS.def(s.key)
-    return { name = def and def[2] or s.key, t = NS.view().t, v = NS.idx(s.key) or {}, unit = "idx", icon = def and NS.iconPath(def[4]) }
+    return { name = def and def[2] or s.key, t = LOA_DATA.ht, v = NS.idx(s.key) or {}, unit = "idx", icon = def and NS.iconPath(def[4]) }
   end
   local h = NS.hist(s.id)
   return { name = NS.itemName(s.id), t = d.ht, v = h and h.med or {}, unit = "coin", icon = NS.itemIcon(s.id) }
@@ -209,8 +209,7 @@ local function indexRow(side, i)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:AddLine(self.def[2], NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
       if self.def[5] and self.def[5] ~= "" then GameTooltip:AddLine(self.def[5], NS.COL.ink2[1], NS.COL.ink2[2], NS.COL.ink2[3], true) end
-      local V = NS.view()
-      local cnt = V.counts and V.counts[self.def[1]]
+      local cnt = NS.idxCount(self.def[1])
       if cnt then GameTooltip:AddLine(NS.fmt(cnt) .. " items.", NS.COL.muted[1], NS.COL.muted[2], NS.COL.muted[3]) end
       GameTooltip:AddLine("Click to add to the chart.", 0.6, 0.6, 0.6)
       GameTooltip:Show()
@@ -263,8 +262,13 @@ local function paintSide()
       r.nm:SetText(NS.shortName(def[2]))
       local _, lv = NS.lastVal(v)
       r.vl:SetText(lv and string.format("%.1f", lv) or "\226\128\147")
-      r.ch:SetText(NS.pctColored(NS.change(NS.view().t, v, span)))
-      spark(r, v)
+      r.ch:SetText(NS.pctColored(NS.change(LOA_DATA.ht, v, span)))
+      local t, sv = LOA_DATA.ht, {}
+      local tmax = t and t[#t] or 0
+      for i = 1, #v do
+        if span == 0 or (t and t[i] and t[i] >= tmax - span) then sv[#sv + 1] = v[i] end
+      end
+      spark(r, sv)
     end
   end
   side.child:SetHeight(math.max(10, y))
@@ -362,7 +366,7 @@ local function paintChart()
     area.hint:Hide()
   end
   area.chart:SetPoint("TOPLEFT", area, "TOPLEFT", 0, -y - 40)
-  area.foot:SetText(#list > 1 and "Compared as % change from the start of the range." or "Index value; every index starts at 100 when its history begins.")
+  area.foot:SetText(#list > 1 and "Compared as % change from the start of the range." or "Index value; every index starts at 100 on Nov 20, after the launch prices settled.")
   if #list == 1 and S[1].kind == "item" then area.foot:SetText("Typical price each hour.") end
   if mov then area.foot:SetText("The top " .. #list .. " in the list on the left, as % change from the start of the range.") end
   if #list == 0 then area.foot:SetText("") end
