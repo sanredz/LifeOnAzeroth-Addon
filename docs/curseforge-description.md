@@ -10,7 +10,7 @@ with the same name updates the page.
 
 **Description:**
 
-```markdown
+````markdown
 # Life on Azeroth: Market
 
 Auction house prices for WoW: Forever, inside the game. Every auction house in every region is read once an hour, so you see what things actually sell for on your own auction house, how prices are moving, and whether something is worth listing at all.
@@ -95,4 +95,4 @@ The price script and the companion app download prices from GitHub (the app uses
 Found a bug? [Open an issue](https://github.com/sanredz/LifeOnAzeroth-Addon/issues).
 
 Source, releases and issues: [github.com/sanredz/LifeOnAzeroth-Addon](https://github.com/sanredz/LifeOnAzeroth-Addon)
-```
+````
