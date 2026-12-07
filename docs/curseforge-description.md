@@ -21,28 +21,30 @@ It stays out of your way: a couple of lines in your item tooltips, and a window 
 
 ## Getting prices into the game
 
-Addons can't go online, so prices come in from outside the game. The easiest way is one line, no app needed.
+Addons can't go online, so prices come in from outside the game. Get the addon from CurseForge (you're here) so it keeps itself up to date, then pick one of these two. Both do the same job: find your game, download new prices for your region and ruleset, and keep them fresh while WoW runs.
 
-1. Get the addon from CurseForge (you're here) so it keeps itself up to date.
-2. Open **PowerShell** (Start menu, type PowerShell) and paste:
+### Option 1: the companion app
+
+1. Download `LifeOnAzerothCompanion.exe` from the [latest release](https://github.com/sanredz/LifeOnAzeroth-Addon/releases/latest) and run it. There's nothing to install.
+2. Type `/reload` in game, or Shift-click the coin by your minimap, to load the newest prices.
+
+It can start with Windows and keeps running in the tray. When there's a new version, the app tells you and links to the GitHub page.
+
+The app isn't code signed, so Windows may say it's unrecognised the first time: click **More info**, then **Run anyway**. Some antivirus programs still flag it by mistake. If yours does, use option 2.
+
+![The companion app](https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/media/companion-2.png)
+
+### Option 2: one line, no app
+
+Open **PowerShell** (Start menu, type PowerShell) and paste:
 
 ```
 irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1 | iex
 ```
 
-3. Type `/reload` in game, or Shift-click the coin by your minimap, to load the newest prices.
-
-It finds your game, reads your region and ruleset, and keeps prices fresh in the background while WoW runs. It starts with Windows and checks for new prices every 20 to 30 minutes while you play. To stop it, search the Start menu for **Remove Life on Azeroth prices**.
+Then type `/reload` in game. That's it. It runs quietly in the background, starts with Windows and checks for new prices every 20 to 30 minutes while you play. To stop it, search the Start menu for **Remove Life on Azeroth prices**.
 
 It's a short script you can [read first](https://github.com/sanredz/LifeOnAzeroth-Addon/blob/main/prices/LifeOnAzerothPrices.ps1). **We recommend pasting it into your LLM of choice and asking what it does.** It's safe, but that's a good habit with anything you run from the internet. Other rulesets and a Mac command are on the [GitHub page](https://github.com/sanredz/LifeOnAzeroth-Addon#no-app-the-price-updater).
-
-### Or use the companion app
-
-Prefer an app with a tray icon? Download `LifeOnAzerothCompanion.exe` from the [latest release](https://github.com/sanredz/LifeOnAzeroth-Addon/releases/latest) and run it. There's nothing to install. It does the same job as the script and can start with Windows.
-
-The app isn't code signed, so Windows may say it's unrecognised the first time: click **More info**, then **Run anyway**. Some antivirus programs still flag it by mistake. If yours does, use the line above instead.
-
-![The companion app](https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/media/companion-2.png)
 
 ## What it does
 
