@@ -39,44 +39,82 @@ function NS.FavChanged()
   if NS.Refresh then NS.Refresh() end
 end
 
-StaticPopupDialogs = StaticPopupDialogs or {}
-StaticPopupDialogs.LOA_FAV_NAME = {
-  text = "%s",
-  button1 = OKAY or "OK",
-  button2 = CANCEL or "Cancel",
-  hasEditBox = true,
-  maxLetters = 32,
-  timeout = 0,
-  whileDead = true,
-  hideOnEscape = true,
-  OnAccept = function(self, cb)
-    local eb = self.editBox or self.EditBox
-    if cb and eb then cb(eb:GetText()) end
-  end,
-  EditBoxOnEnterPressed = function(self, cb)
-    if cb then cb(self:GetText()) end
-    self:GetParent():Hide()
-  end,
-  EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-}
-StaticPopupDialogs.LOA_FAV_DELETE = {
-  text = "Delete the group %s? The items in it are only removed from this list.",
-  button1 = DELETE or "Delete",
-  button2 = CANCEL or "Cancel",
-  timeout = 0,
-  whileDead = true,
-  hideOnEscape = true,
-  OnAccept = function(self, cb) if cb then cb() end end,
-}
+local dlg
+
+local function buildDialog()
+  local f = CreateFrame("Frame", "LifeOnAzerothFavDialog", UIParent)
+  f:SetSize(340, 132)
+  f:SetPoint("CENTER", 0, 140)
+  f:SetFrameStrata("FULLSCREEN_DIALOG")
+  f:EnableMouse(true)
+  f:SetMovable(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  NS.fill(f, 0.071, 0.055, 0.035, 0.98):SetAllPoints()
+  NS.border(f, NS.COL.frame, 1)
+  local msg = NS.text(f, 12, NS.COL.ink2)
+  msg:SetPoint("TOPLEFT", 16, -16)
+  msg:SetWidth(308)
+  msg:SetWordWrap(true)
+  msg:SetJustifyH("LEFT")
+  local box = CreateFrame("EditBox", nil, f)
+  box:SetPoint("TOPLEFT", 16, -44)
+  box:SetPoint("TOPRIGHT", -16, -44)
+  box:SetHeight(28)
+  box:SetAutoFocus(false)
+  box:SetMaxLetters(32)
+  box:SetFont(NS.FONT, 12, "")
+  box:SetTextColor(NS.COL.ink[1], NS.COL.ink[2], NS.COL.ink[3])
+  box:SetTextInsets(8, 8, 0, 0)
+  NS.fill(box, 0, 0, 0, 0.6):SetAllPoints()
+  NS.border(box, { 0.353, 0.275, 0.125 }, 1)
+  local ok = NS.button(f, 84, 26, "OK", 12)
+  ok:SetPoint("BOTTOMRIGHT", -16, 14)
+  NS.border(ok, NS.COL.frameDim, 1)
+  local no = NS.button(f, 84, 26, "Cancel", 12)
+  no:SetPoint("RIGHT", ok, "LEFT", -8, 0)
+  NS.border(no, NS.COL.frameDim, 1)
+  local function close() box:ClearFocus() f:Hide() end
+  local function accept()
+    local cb = f.cb
+    close()
+    if cb then cb(f.edit and box:GetText() or nil) end
+  end
+  ok:SetScript("OnClick", accept)
+  no:SetScript("OnClick", close)
+  box:SetScript("OnEnterPressed", accept)
+  box:SetScript("OnEscapePressed", close)
+  tinsert(UISpecialFrames, "LifeOnAzerothFavDialog")
+  f.msg, f.box, f.ok = msg, box, ok
+  f:Hide()
+  return f
+end
+
+local function dialog(text, okText, edit, initial, cb)
+  dlg = dlg or buildDialog()
+  dlg.msg:SetText(text)
+  dlg.ok.label:SetText(okText)
+  dlg.edit, dlg.cb = edit, cb
+  if edit then
+    dlg.box:Show()
+    dlg.box:SetText(initial or "")
+    dlg:SetHeight(122)
+  else
+    dlg.box:Hide()
+    dlg:SetHeight(math.max(96, dlg.msg:GetStringHeight() + 72))
+  end
+  dlg:Show()
+  dlg:Raise()
+  if edit then dlg.box:SetFocus() dlg.box:HighlightText() end
+end
 
 local function askName(prompt, initial, cb)
-  local d = StaticPopup_Show("LOA_FAV_NAME", prompt, nil, function(t)
+  dialog(prompt, "OK", true, initial, function(t)
     t = t and string.gsub(t, "^%s+", "") or ""
     t = string.gsub(t, "%s+$", "")
     if t ~= "" then cb(t) end
   end)
-  local eb = d and (d.editBox or d.EditBox)
-  if eb then eb:SetText(initial or "") eb:HighlightText() eb:SetFocus() end
 end
 
 function NS.favNewGroup(then_)
@@ -221,7 +259,7 @@ local function groupMenu(anchor, gi)
       askName("Rename the group", g.name, function(name) g.name = name NS.FavChanged() end)
     end },
     { text = "Delete group", func = function()
-      StaticPopup_Show("LOA_FAV_DELETE", g.name, nil, function()
+      dialog("Delete the group " .. NS.color(NS.COL.gold, g.name) .. "? The items in it are only removed from this list.", "Delete", false, nil, function()
         table.remove(NS.favGroups(), gi)
         NS.FavChanged()
       end)
