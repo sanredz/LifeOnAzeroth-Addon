@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Reflection;
@@ -33,6 +34,7 @@ namespace LifeOnAzeroth
     public static class Sync
     {
         const string Api = "https://forever-live.sanredz.workers.dev/v1";
+        const string Prices = "https://github.com/sanredz/LifeOnAzeroth-Addon/releases/download/prices/";
         public const string AddonName = "LifeOnAzeroth_Market";
         public const string DataName = "LifeOnAzeroth_Data";
         static readonly string[] LegacyFiles = { "LifeOnAzeroth.toc", "Core.lua", "Chart.lua", "Item.lua", "UI.lua", "Data.lua" };
@@ -62,6 +64,86 @@ namespace LifeOnAzeroth
                 }
             }
             throw last;
+        }
+
+        static byte[] Fetch(string url)
+        {
+            Exception last = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(url);
+                    req.UserAgent = "LifeOnAzerothCompanion/" + Program.Version;
+                    req.Timeout = 30000;
+                    req.ReadWriteTimeout = 120000;
+                    using (var res = (HttpWebResponse)req.GetResponse())
+                    using (var st = res.GetResponseStream())
+                    using (var ms = new MemoryStream())
+                    {
+                        st.CopyTo(ms);
+                        return ms.ToArray();
+                    }
+                }
+                catch (Exception e)
+                {
+                    last = e;
+                    Thread.Sleep(1500 * (attempt + 1));
+                }
+            }
+            throw last;
+        }
+
+        static Dictionary<string, object> Stamps(string region)
+        {
+            return Obj(Field(Obj(Json(Encoding.UTF8.GetString(Fetch(Prices + "latest.json")))), region));
+        }
+
+        static string PriceFile(string forever, Dictionary<string, object> files)
+        {
+            var sets = new HashSet<char>(WantedHouses(forever).Select(h => h[0]));
+            if (sets.Count == 1 && files.ContainsKey(sets.First().ToString())) return sets.First().ToString();
+            return files.ContainsKey("all") ? "all" : null;
+        }
+
+        static SyncResult FromGitHub(string forever, string region, Action<string, double> progress)
+        {
+            var st = Stamps(region);
+            long t = Lng(Field(st, "t")), built = Lng(Field(st, "built"));
+            string key = PriceFile(forever, Obj(Field(st, "files")));
+            long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+            if (t == 0 || key == null || now - built > 3 * 3600) return null;
+            var app = ParseApp(st);
+            string dataFile = Path.Combine(DataDir(forever), "Data.lua");
+            string mark = CacheFile("data-" + region + ".txt");
+            string want = region + "-" + key + "-" + built;
+            if (File.Exists(dataFile) && new FileInfo(dataFile).Length > 1000 && DataFormat(dataFile) == Format && File.Exists(mark) && File.ReadAllText(mark) == want)
+            {
+                MarkApp(forever, app);
+                return new SyncResult { Changed = false, Latest = t, App = app };
+            }
+            progress("Downloading prices", 0.1);
+            byte[] gz = Fetch(Prices + "Data-" + region + "-" + key + ".lua.gz");
+            progress("Unpacking prices", 0.8);
+            byte[] raw;
+            using (var src = new GZipStream(new MemoryStream(gz), CompressionMode.Decompress))
+            using (var ms = new MemoryStream())
+            {
+                src.CopyTo(ms);
+                raw = ms.ToArray();
+            }
+            string head = Encoding.UTF8.GetString(raw, 0, Math.Min(raw.Length, 64));
+            string tail = Encoding.UTF8.GetString(raw, Math.Max(0, raw.Length - 5), Math.Min(raw.Length, 5));
+            var fm = System.Text.RegularExpressions.Regex.Match(head, @"v = (\d+)");
+            if (raw.Length < 100000 || !head.StartsWith("LOA_DATA = {") || tail != "},\n}\n" || !fm.Success || int.Parse(fm.Groups[1].Value) != Format) return null;
+            Directory.CreateDirectory(DataDir(forever));
+            string tmp = dataFile + ".tmp";
+            File.WriteAllBytes(tmp, raw);
+            if (File.Exists(dataFile)) File.Replace(tmp, dataFile, null); else File.Move(tmp, dataFile);
+            MarkApp(forever, app);
+            File.WriteAllText(mark, want);
+            progress("Done", 1);
+            return new SyncResult { Changed = true, Built = built, Latest = t, App = app };
         }
 
         static string[] SplitBundle(string s, int count)
@@ -391,7 +473,13 @@ namespace LifeOnAzeroth
 
         public static AppInfo PeekApp(string region)
         {
-            return ParseApp(Obj(Json(Get("/market/" + region))));
+            try
+            {
+                var a = ParseApp(Stamps(region));
+                if (a != null) return a;
+            }
+            catch { }
+            return ParseApp(Obj(Json(Get("/latest/" + region))));
         }
 
         static string AppLine(AppInfo app)
@@ -524,6 +612,12 @@ namespace LifeOnAzeroth
         public static SyncResult Run(string forever, string region, long lastLatest, Action<string, double> progress)
         {
             progress("Checking for new prices", 0.02);
+            try
+            {
+                var gh = FromGitHub(forever, region, progress);
+                if (gh != null) return gh;
+            }
+            catch { }
             string dataFile = Path.Combine(DataDir(forever), "Data.lua");
             long catVer = 0;
             try
