@@ -56,7 +56,7 @@ If your antivirus won't let the app run, skip it. Open **PowerShell** (Start men
 irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1 | iex
 ```
 
-It's a short script you can [read first](prices/LifeOnAzerothPrices.ps1). It finds your game, reads your region and ruleset from it, downloads the prices and keeps them fresh in the background while WoW runs (it starts with Windows). It only writes the Life on Azeroth Data folder in your AddOns folder. The prices are built here on GitHub every 20 minutes.
+It's a short script you can [read first](prices/LifeOnAzerothPrices.ps1). It finds your game, reads your region and ruleset from it, downloads the prices and keeps them fresh in the background while WoW runs (it starts with Windows). It only writes the Life on Azeroth Data folder in your AddOns folder. The prices are built here on GitHub within minutes of new auction data.
 
 - Another ruleset: paste the same line with ` -Ruleset Normal` (or PvP, Roleplay, "Roleplay PvP") added after `)))`, using this form: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Ruleset Normal`
 - Remove it: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sanredz/LifeOnAzeroth-Addon/main/prices/LifeOnAzerothPrices.ps1))) -Uninstall`
@@ -83,7 +83,7 @@ Run it again whenever you want newer prices, then `/reload`.
 
 The addon only draws its own window and tooltip lines. It doesn't change the auction house or Blizzard's UI, and it never sends anything.
 
-The companion app only talks to lifeonazeroth.com and only writes to the Life on Azeroth folders in your AddOns folder.
+The companion app downloads the finished price file from this repository's [prices release](https://github.com/sanredz/LifeOnAzeroth-Addon/releases/tag/prices) (and from the Life on Azeroth server only if that is out of date), and only writes to the Life on Azeroth folders in your AddOns folder.
 
 Found a bug? [Open an issue](https://github.com/sanredz/LifeOnAzeroth-Addon/issues).
 
