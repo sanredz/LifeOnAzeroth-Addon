@@ -345,6 +345,10 @@ local function build()
     NS.AddSeries({ kind = "item", id = id })
   end)
   c.add = add
+  if NS.MakeFavButton then
+    c.fav = NS.MakeFavButton(hero)
+    c.fav:SetPoint("RIGHT", add, "LEFT", -8, 0)
+  end
 
   local stats = CreateFrame("Frame", nil, c)
   stats:SetPoint("TOPLEFT", 20, -126)
@@ -539,6 +543,7 @@ function NS.OpenItem(id, rg)
   if not card then build() end
   rg = rg or LOA_DATA.region
   cur = { id = id, rg = rg }
+  if NS.PaintFavButton then NS.PaintFavButton(id) end
   local c = card.c
   local cat = LOA_DATA.cat[id]
   local q = cat[2] or 1

@@ -77,9 +77,24 @@ local function spark(row, v)
   end
 end
 
+NS.spark = spark
+
 local function seriesIndex(kind, key)
   for i, s in ipairs(st.series) do
     if s.kind == kind and (s.key == key or s.id == key) then return i end
+  end
+end
+NS.seriesAt = seriesIndex
+
+function NS.ToggleSeries(kind, key)
+  local at = seriesIndex(kind, key)
+  if at then
+    table.remove(st.series, at)
+    NS.Refresh()
+  elseif kind == "item" then
+    NS.AddSeries({ kind = "item", id = key })
+  else
+    NS.AddSeries({ kind = kind, key = key })
   end
 end
 
@@ -105,10 +120,11 @@ local function buildSide(f)
   side:SetPoint("TOPLEFT", 16, -112)
   side:SetPoint("BOTTOMLEFT", 16, 16)
   side:SetWidth(SIDE_W)
-  side.mode = NS.segmented(side, { "idx", "mov" }, function(k) NS.db.sideMode = k NS.Refresh() end, 167)
+  side.mode = NS.segmented(side, { "idx", "fav", "mov" }, function(k) NS.db.sideMode = k NS.Refresh() end, 111)
   side.mode:SetPoint("TOPLEFT", 0, 0)
   side.mode.buttons[1].label:SetText("Indexes")
-  side.mode.buttons[2].label:SetText("Today's movers")
+  side.mode.buttons[2].label:SetText("Favorites")
+  side.mode.buttons[3].label:SetText("Today's movers")
   side.per = NS.text(side, 12, NS.COL.ink2)
   side.per:SetPoint("TOPLEFT", 4, -36)
   side.perSub = NS.text(side, 10, NS.COL.muted)
@@ -413,14 +429,16 @@ function NS.Refresh()
   paintHeader()
   if NS.PaintViews then NS.PaintViews() end
   if f_view() == "market" then
-    local mov = NS.db.sideMode == "mov"
+    local mode = NS.db.sideMode
+    local mov, fav = mode == "mov", mode == "fav"
     local side = main.side
-    side.mode:Select(mov and "mov" or "idx")
+    side.mode:Select(mov and "mov" or fav and "fav" or "idx")
     side.per:SetShown(not mov)
     side.perSub:SetShown(not mov)
-    side.head:SetShown(not mov)
-    side.sf:SetShown(not mov)
+    side.head:SetShown(not mov and not fav)
+    side.sf:SetShown(not mov and not fav)
     if NS.PaintMovers then NS.PaintMovers(side, mov) end
+    if NS.PaintFavs then NS.PaintFavs(side, fav) end
     if not mov then paintSide() end
     paintChart()
   end
