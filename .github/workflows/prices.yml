@@ -2,7 +2,7 @@ name: Prices
 
 on:
   schedule:
-    - cron: '4,24,44 * * * *'
+    - cron: '17 */2 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: prices
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,14 +29,29 @@ jobs:
         run: |
           mkdir -p out
           curl -fsSL -o out/latest.json "https://github.com/$GITHUB_REPOSITORY/releases/download/prices/latest.json" || echo '{}' > out/latest.json
-      - run: node prices/build.mjs out
-      - name: Publish
+      - name: Build and publish while new prices come in
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -s out/changed.txt ]; then echo "Nothing new"; exit 0; fi
           if ! gh release view prices >/dev/null 2>&1; then
-            gh release create prices --prerelease --latest=false --title "Prices (updated automatically)" --notes "Auction house prices for the Life on Azeroth Market, rebuilt every 20 minutes when new prices are in. Used by the no-install price updater (prices/LifeOnAzerothPrices.ps1). Not a release of the addon or the app."
+            gh release create prices --prerelease --latest=false --title "Prices (updated automatically)" --notes "Auction house prices for the Life on Azeroth Market, rebuilt within minutes of new prices. Used by the companion app and the no-install price updater (prices/LifeOnAzerothPrices.ps1). Not a release of the addon or the app."
           fi
-          xargs -a out/changed.txt gh release upload prices --clobber
-          gh release upload prices out/latest.json --clobber
+          end=$((SECONDS + 19800))
+          while [ $SECONDS -lt $end ]; do
+            rm -f out/changed.txt
+            cp out/latest.json out/latest.prev.json
+            if ! timeout 1500 node prices/build.mjs out; then
+              cp out/latest.prev.json out/latest.json
+            elif [ -s out/changed.txt ]; then
+              if xargs -a out/changed.txt gh release upload prices --clobber && gh release upload prices out/latest.json --clobber; then
+                echo "Published $(wc -l < out/changed.txt) files"
+              else
+                cp out/latest.prev.json out/latest.json
+              fi
+            fi
+            sleep 240
+          done
+      - name: Keep going
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run prices.yml --ref main
