@@ -333,6 +333,28 @@ function NS.change(t, v, span)
   return 100 * (lv / v[bi] - 1)
 end
 
+function NS.trend(id, hk, days)
+  local D, h = LOA_DATA, NS.hist(id, hk)
+  local t = D and D.ht
+  if not h or not t then return nil end
+  local v = h.med
+  local li = NS.lastVal(v)
+  if not li or not t[li] then return nil end
+  local now, span = t[li], (days or 7) * 86400
+  local function mid(a, b)
+    local xs = {}
+    for i = 1, #v do
+      if v[i] and v[i] > 0 and t[i] and t[i] > a and t[i] <= b then xs[#xs + 1] = v[i] end
+    end
+    if #xs == 0 then return nil end
+    table.sort(xs)
+    return xs[math.floor((#xs + 1) / 2)]
+  end
+  local cur, old = mid(now - 86400, now), mid(now - span - 86400, now - span + 86400)
+  if not cur or not old then return nil end
+  return 100 * (cur / old - 1)
+end
+
 function NS.pctText(v)
   if not v then return "\226\128\147" end
   local s = math.abs(v) < 10 and string.format("%.1f", v) or string.format("%.0f", v)
