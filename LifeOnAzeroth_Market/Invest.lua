@@ -1240,7 +1240,7 @@ local function paintShop()
   local needs = shopNeeds()
   local total = 0
   for _, e in ipairs(needs) do total = total + e.n end
-  shop.pick.text:SetText((selR and NS.InvestName(selR.inv, "basket") or "All baskets") .. "  h90")
+  shop.pick.label:SetText((selR and NS.InvestName(selR.inv, "basket") or "All baskets") .. "  |TInterface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up:14:14|t")
   for _, r in ipairs(shop.rows) do r:Hide() end
   for i, e in ipairs(needs) do
     local r = shopRow(i)
