@@ -57,10 +57,14 @@ function Find-Wow {
       if ($p) { $d = Get-Item $p.TrimEnd('\') -ErrorAction Stop; while ($d) { $roots.Add($d.FullName); $d = $d.Parent } }
     } catch {}
   }
+  foreach ($proc in @(Get-Process -Name 'Wow' -ErrorAction SilentlyContinue)) {
+    try { if ($proc.Path) { $d = Get-Item (Split-Path $proc.Path) -ErrorAction Stop; while ($d) { $roots.Add($d.FullName); $d = $d.Parent } } } catch {}
+  }
   foreach ($drive in [IO.DriveInfo]::GetDrives()) {
     if ($drive.DriveType -ne 'Fixed') { continue }
-    foreach ($sub in 'Program Files (x86)\World of Warcraft', 'Program Files\World of Warcraft', 'World of Warcraft', 'Games\World of Warcraft', 'Battle.net\World of Warcraft', 'Blizzard\World of Warcraft') {
-      $roots.Add((Join-Path $drive.Name $sub))
+    foreach ($sub in '', 'Program Files (x86)', 'Program Files', 'Games', 'Battle.net', 'Blizzard') {
+      $parent = Join-Path $drive.Name $sub
+      foreach ($d in @(Get-ChildItem -Path $parent -Directory -Filter 'World of Warcraft*' -ErrorAction SilentlyContinue)) { $roots.Add($d.FullName) }
     }
   }
   foreach ($r in $roots) { if (Get-Forever $r) { return $r } }
