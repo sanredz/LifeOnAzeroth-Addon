@@ -96,12 +96,19 @@ local function searchAH(id)
   local f = AuctionHouseFrame
   if not f or not f:IsShown() then return false end
   local bar = f.SearchBar
-  local box = bar and bar.SearchBox
-  if not box then return false end
-  box:SetText(NS.itemName(id))
+  if not bar or not bar.StartSearch then return false end
+  local name = NS.itemName(id)
+  if bar.SetSearchText then
+    pcall(bar.SetSearchText, bar, name)
+  elseif bar.SearchBox then
+    bar.SearchBox:SetText(name)
+  else
+    return false
+  end
   pcall(bar.StartSearch, bar)
   return true
 end
+NS.SearchAH = searchAH
 
 local function row(f, i)
   local r = f.rows[i]
@@ -366,6 +373,7 @@ function NS.InvestStart(key, res)
   L[#L + 1] = inv
   NS.db.invSel = inv.uid
   NS.db.view = "inv"
+  if NS.PaintShop then pcall(NS.PaintShop) end
   local m = NS.Main and NS.Main()
   if not m or not m:IsShown() then NS.Toggle() else NS.Refresh() end
 end
@@ -373,6 +381,7 @@ end
 function NS.InvestRemove(uid)
   local L = list()
   for i = #L, 1, -1 do if L[i].uid == uid then table.remove(L, i) end end
+  if NS.PaintShop then pcall(NS.PaintShop) end
 end
 
 local function events()
@@ -783,3 +792,144 @@ function NS.PaintInvestView(v)
   local cut = NS.Value.cut()
   v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. AH purchases count when you open your mailbox. When you sell one of these items, it comes out of the basket first.")
 end
+
+local shop
+local SHOP_W, SHOP_ROW = 320, 30
+
+local function shopNeeds()
+  local need, order = {}, {}
+  for _, r in ipairs(NS.InvestCalc()) do
+    for _, it in ipairs(r.items) do
+      local left = it.plan - math.min(it.got, it.plan)
+      if left > 0 then
+        if not need[it.id] then need[it.id] = { id = it.id, n = 0 } order[#order + 1] = need[it.id] end
+        need[it.id].n = need[it.id].n + left
+      end
+    end
+  end
+  for _, e in ipairs(order) do
+    local l = NS.latest(LOA_DATA.region, e.id)
+    e.typical = l and l[1] and l[1] > 0 and l[1] or nil
+    e.cheap = l and l[2] and l[2] > 0 and l[2] or nil
+  end
+  table.sort(order, function(a, b) return (a.typical or 0) * a.n > (b.typical or 0) * b.n end)
+  return order
+end
+
+local function shopRow(i)
+  local r = shop.rows[i]
+  if r then return r end
+  r = CreateFrame("Button", nil, shop.list)
+  r:SetSize(SHOP_W - 24, SHOP_ROW)
+  r:SetPoint("TOPLEFT", 0, -(i - 1) * SHOP_ROW)
+  r.bg = NS.fill(r, 1, 1, 1, 0)
+  r.bg:SetAllPoints()
+  r.ic = NS.iconBox(r, 22)
+  r.ic:SetPoint("LEFT", 2, 0)
+  r.nm = NS.text(r, 12, NS.COL.ink)
+  r.nm:SetPoint("TOPLEFT", 30, -3)
+  r.nm:SetWidth(SHOP_W - 24 - 30 - 70)
+  r.sub = NS.text(r, 10, NS.COL.muted)
+  r.sub:SetPoint("BOTTOMLEFT", 30, 3)
+  r.sub:SetWidth(SHOP_W - 24 - 30 - 70)
+  r.n = NS.text(r, 13, NS.COL.title)
+  r.n:SetPoint("RIGHT", -4, 0)
+  r.n:SetJustifyH("RIGHT")
+  r:SetScript("OnEnter", function(self)
+    self.bg:SetColorTexture(1, 1, 1, 0.05)
+    local e = self.e
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(NS.itemName(e.id), NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+    GameTooltip:AddDoubleLine("Still to buy", NS.fmt(e.n), 1, 1, 1, 1, 1, 1)
+    if e.typical then GameTooltip:AddDoubleLine("Pay up to", NS.coin(e.typical), 1, 1, 1, 1, 1, 1) end
+    if e.cheap then GameTooltip:AddDoubleLine("Cheapest an hour ago", NS.coin(e.cheap), 1, 1, 1, 1, 1, 1) end
+    GameTooltip:AddLine("The typical price is what the index tracks. Paying more than that starts your basket behind it.", NS.COL.muted[1], NS.COL.muted[2], NS.COL.muted[3], true)
+    GameTooltip:AddLine("Click to search the auction house for it.", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+  end)
+  r:SetScript("OnLeave", function(self) self.bg:SetColorTexture(1, 1, 1, self.on and 0.06 or 0) GameTooltip:Hide() end)
+  r:SetScript("OnClick", function(self)
+    for _, o in ipairs(shop.rows) do o.on = false o.bg:SetColorTexture(1, 1, 1, 0) end
+    self.on = true
+    self.bg:SetColorTexture(1, 1, 1, 0.06)
+    searchAH(self.e.id)
+  end)
+  shop.rows[i] = r
+  return r
+end
+
+local function buildShop()
+  local f = CreateFrame("Frame", "LifeOnAzerothShop", UIParent)
+  f:SetWidth(SHOP_W)
+  f:SetFrameStrata("HIGH")
+  f:EnableMouse(true)
+  NS.fill(f, 0.071, 0.055, 0.035, 0.97):SetAllPoints()
+  NS.border(f, NS.COL.frame, 1)
+  f.title = NS.text(f, 16, NS.COL.title, true)
+  f.title:SetPoint("TOPLEFT", 12, -12)
+  f.title:SetText("Shopping list")
+  f.sub = NS.text(f, 11, NS.COL.muted)
+  f.sub:SetPoint("TOPLEFT", 12, -34)
+  f.sub:SetWidth(SHOP_W - 24)
+  f.sub:SetWordWrap(true)
+  f.sub:SetText("For your investments. Click an item to search for it, and pay up to its typical price.")
+  f.close = NS.button(f, 22, 22, "\195\151", 15)
+  f.close:SetPoint("TOPRIGHT", -6, -6)
+  f.close:SetScript("OnClick", function() NS.db.shopHidden = true f:Hide() end)
+  f.list = CreateFrame("Frame", nil, f)
+  f.list:SetPoint("TOPLEFT", 12, -70)
+  f.list:SetPoint("TOPRIGHT", -12, -70)
+  f.list:SetHeight(10)
+  f.foot = NS.text(f, 10, NS.COL.muted)
+  f.foot:SetPoint("BOTTOMLEFT", 12, 10)
+  f.foot:SetWidth(SHOP_W - 24)
+  f.foot:SetWordWrap(true)
+  f.foot:SetText("What you buy counts toward your baskets when you collect it from the mailbox.")
+  f.rows = {}
+  return f
+end
+
+local function paintShop()
+  if not shop then return end
+  local ah = AuctionHouseFrame
+  if not ah or not ah:IsShown() or NS.db.shopHidden or not LOA_DATA then shop:Hide() return end
+  local needs = shopNeeds()
+  if #needs == 0 then shop:Hide() return end
+  local maxRows = math.max(3, math.floor(((ah:GetHeight() or 600) - 120) / SHOP_ROW))
+  for _, r in ipairs(shop.rows) do r:Hide() end
+  local shown = math.min(#needs, maxRows)
+  for i = 1, shown do
+    local e = needs[i]
+    local r = shopRow(i)
+    r.e = e
+    local cat = LOA_DATA.cat[e.id]
+    local q = cat and NS.QC[cat[2]] or NS.COL.ink
+    r.ic.icon:SetTexture(NS.itemIcon(e.id))
+    r.ic:SetQuality(cat and cat[2])
+    r.nm:SetText(NS.itemName(e.id))
+    r.nm:SetTextColor(q[1], q[2], q[3])
+    r.sub:SetText(e.typical and ("up to " .. NS.coin(e.typical) .. " each") or "")
+    r.n:SetText(NS.fmt(e.n) .. "x")
+    r:Show()
+  end
+  shop:ClearAllPoints()
+  shop:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0)
+  shop:SetHeight(70 + shown * SHOP_ROW + 40)
+  shop:Show()
+end
+NS.PaintShop = paintShop
+
+local shopEv = CreateFrame("Frame")
+shopEv:RegisterEvent("AUCTION_HOUSE_SHOW")
+shopEv:RegisterEvent("AUCTION_HOUSE_CLOSED")
+shopEv:SetScript("OnEvent", function(_, ev)
+  if ev == "AUCTION_HOUSE_CLOSED" then
+    if shop then shop:Hide() end
+    return
+  end
+  NS.db.shopHidden = nil
+  C_Timer.After(0.3, function()
+    if not shop then shop = buildShop() end
+    pcall(paintShop)
+  end)
+end)
