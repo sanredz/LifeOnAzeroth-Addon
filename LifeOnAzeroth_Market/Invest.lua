@@ -42,17 +42,18 @@ local function members(key)
   return pool
 end
 
-local function minBudget(pool)
-  if #pool < MIN_ITEMS then return nil end
+local function needFor(pool, n)
+  if #pool < n then return nil end
   local p = {}
   for i, e in ipairs(pool) do p[i] = e.price end
   table.sort(p)
-  return MIN_ITEMS * p[MIN_ITEMS]
+  return n * p[n]
 end
 
 function NS.InvestBasket(key, budget)
   local pool = members(key)
-  local res = { pool = #pool, min = minBudget(pool), items = {}, spent = 0, budget = budget }
+  local full = math.min(MAX_ITEMS, #pool)
+  local res = { pool = #pool, min = needFor(pool, MIN_ITEMS), full = full, rec = full >= MIN_ITEMS and needFor(pool, full) or nil, items = {}, spent = 0, budget = budget }
   if not res.min or budget < res.min then return res end
   local pick, alloc
   for n = math.min(MAX_ITEMS, #pool), MIN_ITEMS, -1 do
@@ -164,6 +165,14 @@ local function paint()
   for _, r in ipairs(f.rows) do r:Hide() r.e = nil end
   f.res = res
   f.track:SetShown(#res.items > 0)
+  local gold = function(c) return NS.color(NS.COL.gold, NS.coin(math.ceil(c / 10000) * 10000)) end
+  if res.rec and #res.items > 0 and #res.items < res.full then
+    f.rec:SetText(NS.color(NS.COL.title2, "Only " .. #res.items .. " items, so this basket can swing a lot more than the index. ") .. NS.color(NS.COL.ink2, "About " .. gold(res.rec) .. " spreads it over " .. res.full .. "."))
+  elseif res.rec then
+    f.rec:SetText(NS.color(NS.COL.muted, "The more items, the closer it follows the index. " .. res.full .. " items need about ") .. gold(res.rec) .. NS.color(NS.COL.muted, "."))
+  else
+    f.rec:SetText("")
+  end
   local cut = NS.Value.cut()
   local need = (1 / (1 - cut) - 1) * 100
   if #res.items == 0 then
@@ -176,7 +185,7 @@ local function paint()
     f.msg:Show()
     f.total:SetText("")
     f.note:SetText("")
-    f:SetHeight(230)
+    f:SetHeight(250)
     return
   end
   f.msg:Hide()
@@ -199,7 +208,7 @@ local function paint()
   local why = res.capped and left > res.budget * 0.1 and ", more than these sell in 3 days" or ""
   f.total:SetText("Total " .. NS.color(NS.COL.gold, NS.coin(res.spent)) .. (left >= 100 and NS.color(NS.COL.muted, "   " .. NS.coin(left) .. " left over" .. why) or ""))
   f.note:SetText(string.format("The auction house keeps %d%% of each sale, so the index has to rise about %.1f%% before this basket makes money. Same gold in each item, picked from the ones that sell most, so it moves with the index. Buy near the typical price.", math.floor(cut * 100 + 0.5), need))
-  f:SetHeight(206 + #res.items * ROW_H + (f.note:GetStringHeight() or 0))
+  f:SetHeight(226 + #res.items * ROW_H + (f.note:GetStringHeight() or 0))
 end
 
 local function build()
@@ -257,8 +266,8 @@ local function build()
   box:SetScript("OnEnterPressed", run)
   box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   local head = CreateFrame("Frame", nil, f)
-  head:SetPoint("TOPLEFT", 16, -124)
-  head:SetPoint("TOPRIGHT", -16, -124)
+  head:SetPoint("TOPLEFT", 16, -144)
+  head:SetPoint("TOPRIGHT", -16, -144)
   head:SetHeight(20)
   NS.fill(head, 0, 0, 0, 0.3):SetAllPoints()
   local function hcol(txt, x, w, just)
@@ -274,11 +283,11 @@ local function build()
   hcol("COST", -4, 90, "RIGHT")
   f.head = head
   f.list = CreateFrame("Frame", nil, f)
-  f.list:SetPoint("TOPLEFT", 16, -146)
-  f.list:SetPoint("TOPRIGHT", -16, -146)
+  f.list:SetPoint("TOPLEFT", 16, -166)
+  f.list:SetPoint("TOPRIGHT", -16, -166)
   f.list:SetHeight(MAX_ITEMS * ROW_H)
   f.msg = NS.text(f, 12, NS.COL.ink2)
-  f.msg:SetPoint("TOPLEFT", 16, -132)
+  f.msg:SetPoint("TOPLEFT", 16, -152)
   f.msg:SetWidth(W - 32)
   f.msg:SetWordWrap(true)
   f.total = NS.text(f, 13, NS.COL.ink)
@@ -306,6 +315,10 @@ local function build()
       f:Hide()
     end
   end)
+  f.rec = NS.text(f, 11, NS.COL.muted)
+  f.rec:SetPoint("TOPLEFT", 16, -122)
+  f.rec:SetWidth(W - 32)
+  f.rec:SetWordWrap(true)
   f.rows, f.box = {}, box
   tinsert(UISpecialFrames, "LifeOnAzerothInvest")
   return f
