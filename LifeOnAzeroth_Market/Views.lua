@@ -418,10 +418,15 @@ local function buildPort(parent)
   gold.who:SetPoint("TOPRIGHT", -8, -6)
   gold.who.buttons[1].label:SetText("This character")
   gold.who.buttons[2].label:SetText("All characters")
-  gold.reset = NS.button(gold, 96, 22, "Reset history", 11)
+  gold.reset = NS.button(gold, 110, 22, "Start chart here", 11)
   gold.reset:SetPoint("RIGHT", gold.who, "LEFT", -8, 0)
   gold.reset:SetScript("OnClick", function()
-    NS.Confirm("Start your net worth chart over from now? Your gold, items and auctions stay as they are. Only the chart history is cleared.", "Reset", function()
+    if NS.db.worthFrom then
+      V.resetWorth(true)
+      NS.PaintViews()
+      return
+    end
+    NS.Confirm("Start the net worth chart from now? Nothing is deleted, and you can show the full history again with the same button.", "Start here", function()
       V.resetWorth()
       if NS.Ledger then pcall(NS.Ledger.RecordWorth, true) end
       NS.PaintViews()
@@ -479,6 +484,7 @@ end
 local function paintPort(v)
   local who = NS.db.goldWho or "All"
   v.gold.who:Select(who)
+  v.gold.reset.label:SetText(NS.db.worthFrom and "Show all history" or "Start chart here")
   local t, net, liquid = V.worthSeries(who == "All")
   local nowN, nowG = net[#net], liquid[#liquid]
   local function back(sec)

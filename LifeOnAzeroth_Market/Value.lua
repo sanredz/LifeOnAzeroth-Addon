@@ -460,13 +460,24 @@ function V.worthSeries(all)
     for k, v in pairs(X) do if G[k] == nil then g = g + v end end
     for _, v in pairs(I) do i = i + v end
     i = i + math.floor(math.max(0, listed) + 0.5)
-    if e[1] >= from then
-      if #t > 0 and e[1] - t[#t] <= 10 then
-        net[#net], liquid[#liquid] = g + i, g
+    if #t > 0 and e[1] - t[#t] <= 10 then
+      net[#net], liquid[#liquid] = g + i, g
+    else
+      t[#t + 1], net[#net + 1], liquid[#liquid + 1] = e[1], g + i, g
+    end
+  end
+  if from > 0 then
+    local t2, n2, l2 = {}, {}, {}
+    local before
+    for k = 1, #t do
+      if t[k] < from then before = k
       else
-        t[#t + 1], net[#net + 1], liquid[#liquid + 1] = e[1], g + i, g
+        if before and #t2 == 0 then t2[1], n2[1], l2[1] = from, net[before], liquid[before] end
+        t2[#t2 + 1], n2[#n2 + 1], l2[#l2 + 1] = t[k], net[k], liquid[k]
       end
     end
+    if #t2 == 0 and before then t2[1], n2[1], l2[1] = from, net[before], liquid[before] end
+    t, net, liquid = t2, n2, l2
   end
   local byId = {}
   for _, lots in pairs(open) do
@@ -486,14 +497,8 @@ function V.owned()
   return out, listed
 end
 
-function V.resetWorth()
+function V.resetWorth(undo)
   local db = NS.db
   if not db then return end
-  local t = time()
-  db.worthFrom = t
-  for _, c in pairs(db.chars or {}) do
-    local g, w = c.gold and c.gold[#c.gold], c.worth and c.worth[#c.worth]
-    c.gold = g and { { t, g[2] } } or {}
-    c.worth = w and { { t, w[2], w[3] } } or {}
-  end
+  db.worthFrom = not undo and time() or nil
 end
