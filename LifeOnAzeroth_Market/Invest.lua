@@ -164,6 +164,8 @@ local function paint()
   local g = tonumber(f.box:GetText() or "") or 0
   local res = NS.InvestBasket(f.key, g * 10000)
   for _, r in ipairs(f.rows) do r:Hide() r.e = nil end
+  f.res = res
+  f.track:SetShown(#res.items > 0)
   local cut = NS.Value.cut()
   local need = (1 / (1 - cut) - 1) * 100
   if #res.items == 0 then
@@ -289,6 +291,23 @@ local function build()
   f.note:SetPoint("BOTTOMLEFT", 16, 16)
   f.total:ClearAllPoints()
   f.total:SetPoint("BOTTOMLEFT", f.note, "TOPLEFT", 0, 10)
+  f.track = NS.button(f, 116, 26, "Start tracking", 12)
+  f.track:SetPoint("BOTTOMRIGHT", f.note, "TOPRIGHT", 0, 2)
+  NS.border(f.track, NS.COL.frame, 1)
+  f.track:SetOn(true)
+  f.track:SetScript("OnLeave", function(self) self:SetOn(true) GameTooltip:Hide() end)
+  f.track:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Track this basket", NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+    GameTooltip:AddLine("What you buy of these items on the AH from now on counts toward it, up to the amounts on the list. Follow it on the Investments tab.", NS.COL.ink2[1], NS.COL.ink2[2], NS.COL.ink2[3], true)
+    GameTooltip:Show()
+  end)
+  f.track:SetScript("OnClick", function()
+    if f.res and #f.res.items > 0 then
+      NS.InvestStart(f.key, f.res)
+      f:Hide()
+    end
+  end)
   f.rows, f.box = {}, box
   tinsert(UISpecialFrames, "LifeOnAzerothInvest")
   return f
@@ -302,4 +321,454 @@ function NS.OpenInvest(key)
   win:Show()
   win:Raise()
   paint()
+end
+
+local DAY = 86400
+
+local function list()
+  local db = NS.db
+  if type(db.inv) ~= "table" then db.inv = {} end
+  return db.inv
+end
+
+local function idxAt(key, t)
+  local v = NS.idx(key)
+  local ht = LOA_DATA and LOA_DATA.ht
+  if not v or not ht then return nil end
+  local best
+  for i = 1, #ht do
+    if v[i] then
+      if ht[i] <= t or not best then best = v[i] end
+      if ht[i] > t then break end
+    end
+  end
+  return best
+end
+
+function NS.InvestStart(key, res)
+  local inv = { uid = time(), key = key, t = time(), plan = {}, order = {}, base = idxAt(key, time()) }
+  for _, e in ipairs(res.items) do
+    inv.plan[e.id] = e.qty
+    inv.order[#inv.order + 1] = e.id
+  end
+  local L = list()
+  L[#L + 1] = inv
+  NS.db.invSel = inv.uid
+  NS.db.view = "inv"
+  local m = NS.Main and NS.Main()
+  if not m or not m:IsShown() then NS.Toggle() else NS.Refresh() end
+end
+
+function NS.InvestRemove(uid)
+  local L = list()
+  for i = #L, 1, -1 do if L[i].uid == uid then table.remove(L, i) end end
+end
+
+local function events()
+  local out = {}
+  for _, e in ipairs(NS.db.ledger or {}) do
+    local id = e.id or (e.name and NS.Ledger.IdByName(e.name))
+    if id and (e.k == "bought" or e.k == "sold") and (e.n or 0) > 0 then
+      out[#out + 1] = { t = e.t or e.r or 0, k = e.k, id = id, n = e.n, g = (e.g or 0) - (e.cut or 0) }
+    end
+  end
+  for _, inv in ipairs(list()) do
+    for id, m in pairs(inv.manual or {}) do
+      out[#out + 1] = { t = m.t or inv.t, k = "bought", id = id, n = m.n, g = m.cost, inv = inv.uid }
+    end
+  end
+  table.sort(out, function(a, b) return a.t < b.t end)
+  return out
+end
+
+local function price(id)
+  local l = NS.latest(LOA_DATA.region, id)
+  return l and l[1] and l[1] > 0 and l[1] or nil
+end
+
+function NS.InvestCalc()
+  local L = list()
+  local out = {}
+  if #L == 0 or not LOA_DATA then return out end
+  local ev = events()
+  local st = {}
+  for _, inv in ipairs(L) do
+    local s = {}
+    for id, q in pairs(inv.plan) do s[id] = { plan = q, got = 0, n = 0, cost = 0, paid = 0, proceeds = 0, realized = 0, ev = {} } end
+    st[inv.uid] = s
+  end
+  for _, e in ipairs(ev) do
+    if e.k == "bought" then
+      local left = e.n
+      for _, inv in ipairs(L) do
+        if left <= 0 then break end
+        local x = st[inv.uid][e.id]
+        if x and (e.inv == inv.uid or not e.inv and e.t >= inv.t - 60) then
+          local take = e.inv and left or math.min(left, x.plan - x.got)
+          if take > 0 then
+            local c = e.g * take / e.n
+            x.got, x.n, x.cost, x.paid = x.got + take, x.n + take, x.cost + c, x.paid + c
+            x.ev[#x.ev + 1] = { e.t, take, c, 0 }
+            left = left - take
+          end
+        end
+      end
+    else
+      local left = e.n
+      for _, inv in ipairs(L) do
+        if left <= 0 then break end
+        local x = st[inv.uid][e.id]
+        if x and x.n > 0 and e.t >= inv.t then
+          local take = math.min(left, x.n)
+          local avg = x.cost / x.n
+          local got = e.g * take / e.n
+          x.n, x.cost = x.n - take, x.cost - avg * take
+          x.proceeds, x.realized = x.proceeds + got, x.realized + got - avg * take
+          x.ev[#x.ev + 1] = { e.t, -take, -avg * take, got }
+          left = left - take
+        end
+      end
+    end
+  end
+  local owned = NS.Value.owned()
+  local cut = NS.Value.cut()
+  for _, inv in ipairs(L) do
+    local s = st[inv.uid]
+    local r = { inv = inv, items = {}, value = 0, paid = 0, proceeds = 0, cost = 0, got = 0, want = 0, net = 0 }
+    for _, id in ipairs(inv.order) do
+      local x = s[id]
+      local held = math.min(x.n, owned[id] or 0)
+      owned[id] = (owned[id] or 0) - held
+      local p = price(id)
+      local it = { id = id, name = NS.itemName(id), plan = x.plan, got = x.got, n = held, lost = x.n - held, cost = x.cost, avg = x.n > 0 and x.cost / x.n or nil, price = p, value = held * (p or 0), paid = x.paid, proceeds = x.proceeds, realized = x.realized, ev = x.ev }
+      it.ret = it.cost > 0 and (it.value / it.cost - 1) * 100 or nil
+      r.items[#r.items + 1] = it
+      r.value = r.value + it.value
+      r.paid = r.paid + x.paid
+      r.proceeds = r.proceeds + x.proceeds
+      r.cost = r.cost + x.cost
+      r.got = r.got + math.min(x.got, x.plan)
+      r.want = r.want + x.plan
+    end
+    r.gain = r.value + r.proceeds - r.paid
+    r.pct = r.paid > 0 and r.gain / r.paid * 100 or nil
+    r.net = r.value * (1 - cut) + r.proceeds - r.paid
+    local now = idxAt(inv.key, time())
+    local base = idxAt(inv.key, inv.t) or inv.base
+    r.idxPct = now and base and base > 0 and (now / base - 1) * 100 or nil
+    out[#out + 1] = r
+  end
+  return out
+end
+
+function NS.InvestSeries(r)
+  local ht = LOA_DATA and LOA_DATA.ht
+  if not ht then return nil end
+  local first = math.huge
+  for _, it in ipairs(r.items) do if it.ev[1] then first = math.min(first, it.ev[1][1]) end end
+  local ts, vs = {}, {}
+  if first == math.huge then return ts, vs end
+  local H = {}
+  for _, it in ipairs(r.items) do H[it.id] = NS.hist(it.id) end
+  local last = {}
+  for i = 1, #ht do
+    local t = ht[i]
+    for _, it in ipairs(r.items) do
+      local h = H[it.id]
+      local p = h and h.med[i]
+      if p and p > 0 then last[it.id] = p end
+    end
+    if t >= first - 3600 then
+      local value, paid, proceeds = 0, 0, 0
+      for _, it in ipairs(r.items) do
+        local n = 0
+        for _, e in ipairs(it.ev) do
+          if e[1] <= t + 3600 then
+            n = n + e[2]
+            if e[2] > 0 then paid = paid + e[3] end
+            proceeds = proceeds + e[4]
+          end
+        end
+        value = value + math.max(0, n) * (last[it.id] or it.price or 0)
+      end
+      if paid > 0 then
+        ts[#ts + 1] = t
+        vs[#vs + 1] = 100 + ((value + proceeds) / paid - 1) * 100
+      end
+    end
+  end
+  if r.paid > 0 then
+    ts[#ts + 1] = time()
+    vs[#vs + 1] = 100 + (r.gain / r.paid) * 100
+  end
+  return ts, vs
+end
+
+function NS.InvestAddFromBags(uid)
+  local calc = NS.InvestCalc()
+  local owned = NS.Value.owned()
+  for _, r in ipairs(calc) do
+    for _, it in ipairs(r.items) do owned[it.id] = (owned[it.id] or 0) - it.n end
+  end
+  local added = 0
+  for _, r in ipairs(calc) do
+    if r.inv.uid == uid then
+      local inv = r.inv
+      inv.manual = inv.manual or {}
+      for _, it in ipairs(r.items) do
+        local free = owned[it.id] or 0
+        local want = it.plan - math.min(it.got, it.plan)
+        local take = math.min(free, want)
+        if take > 0 and it.price then
+          local m = inv.manual[it.id] or { n = 0, cost = 0, t = time() }
+          m.n, m.cost = m.n + take, m.cost + take * it.price
+          inv.manual[it.id] = m
+          added = added + take
+        end
+      end
+    end
+  end
+  return added
+end
+
+local LEFT_W = 236
+local BLUE = { 0.42, 0.66, 0.98 }
+
+local function signed(c)
+  local col = c >= 0 and NS.COL.up or NS.COL.dn
+  return NS.color(col, (c >= 0 and "+" or "-") .. NS.coin(math.floor(math.abs(c) + 0.5)))
+end
+
+local function card(v, i)
+  local c = v.cards[i]
+  if c then return c end
+  c = CreateFrame("Button", nil, v.left)
+  c:SetSize(LEFT_W, 56)
+  c:SetPoint("TOPLEFT", 0, -(i - 1) * 62)
+  c.bg = NS.fill(c, 0, 0, 0, 0.3)
+  c.bg:SetAllPoints()
+  NS.border(c, { 1, 1, 1 }, 0.06)
+  c.sel = c:CreateTexture(nil, "ARTWORK")
+  c.sel:SetSize(3, 56)
+  c.sel:SetPoint("LEFT")
+  c.sel:SetColorTexture(NS.COL.gold[1], NS.COL.gold[2], NS.COL.gold[3], 1)
+  c.ic = NS.iconBox(c, 28)
+  c.ic:SetPoint("LEFT", 12, 0)
+  c.nm = NS.text(c, 13, NS.COL.ink)
+  c.nm:SetPoint("TOPLEFT", 50, -11)
+  c.nm:SetWidth(LEFT_W - 60)
+  c.sub = NS.text(c, 11, NS.COL.muted)
+  c.sub:SetPoint("BOTTOMLEFT", 50, 11)
+  c.ret = NS.text(c, 13, NS.COL.ink)
+  c.ret:SetPoint("BOTTOMRIGHT", -10, 11)
+  c.ret:SetJustifyH("RIGHT")
+  c:SetScript("OnEnter", function(self) if not self.on then self.bg:SetColorTexture(1, 1, 1, 0.05) end end)
+  c:SetScript("OnLeave", function(self) self.bg:SetColorTexture(self.on and 0.973 or 0, self.on and 0.827 or 0, self.on and 0.42 or 0, self.on and 0.07 or 0.3) end)
+  c:SetScript("OnClick", function(self) NS.db.invSel = self.uid NS.PaintViews() end)
+  v.cards[i] = c
+  return c
+end
+
+function NS.BuildInvestView(parent)
+  local U = NS.VU
+  local v = CreateFrame("Frame", nil, parent)
+  v:SetPoint("TOPLEFT", 16, -112)
+  v:SetPoint("BOTTOMRIGHT", -16, 16)
+  v.left = CreateFrame("Frame", nil, v)
+  v.left:SetPoint("TOPLEFT")
+  v.left:SetPoint("BOTTOMLEFT")
+  v.left:SetWidth(LEFT_W)
+  v.cards = {}
+  v.hint = NS.text(v.left, 11, NS.COL.muted)
+  v.hint:SetWidth(LEFT_W)
+  v.hint:SetWordWrap(true)
+  v.hint:SetText("Right-click an index on the Market tab to start a new one.")
+  local R = CreateFrame("Frame", nil, v)
+  R:SetPoint("TOPLEFT", LEFT_W + 16, 0)
+  R:SetPoint("BOTTOMRIGHT")
+  v.right = R
+  v.icon = NS.iconBox(R, 32)
+  v.icon:SetPoint("TOPLEFT", 0, 0)
+  v.title = NS.text(R, 18, NS.COL.title, true)
+  v.title:SetPoint("TOPLEFT", 44, -1)
+  v.sub = NS.text(R, 11, NS.COL.muted)
+  v.sub:SetPoint("TOPLEFT", 44, -22)
+  v.stop = NS.button(R, 100, 24, "Stop tracking", 11)
+  v.stop:SetPoint("TOPRIGHT", 0, -2)
+  NS.border(v.stop, NS.COL.frameDim, 1)
+  v.add = NS.button(R, 110, 24, "Add from bags", 11)
+  v.add:SetPoint("RIGHT", v.stop, "LEFT", -8, 0)
+  NS.border(v.add, NS.COL.frameDim, 1)
+  v.add:SetScript("OnEnter", function(self)
+    self.label:SetTextColor(NS.COL.ink[1], NS.COL.ink[2], NS.COL.ink[3])
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Add from bags", NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+    GameTooltip:AddLine("Counts items you already own toward this basket, up to the amounts still missing, at today's typical price. Use it for items you had before, or got outside the auction house.", NS.COL.ink2[1], NS.COL.ink2[2], NS.COL.ink2[3], true)
+    GameTooltip:Show()
+  end)
+  v.add:SetScript("OnLeave", function(self) self:SetOn(false) GameTooltip:Hide() end)
+  v.add:SetScript("OnClick", function()
+    if v.sel then NS.InvestAddFromBags(v.sel) NS.PaintViews() end
+  end)
+  v.stop:SetScript("OnClick", function()
+    if not v.sel then return end
+    NS.Confirm("Stop tracking this basket? Your items stay where they are. Only the tracking is removed.", "Stop tracking", function()
+      NS.InvestRemove(v.sel)
+      NS.PaintViews()
+    end)
+  end)
+  v.st = {}
+  local labels = { "VALUE NOW", "PUT IN", "RETURN", "THE INDEX SINCE YOU STARTED" }
+  local sw = 0
+  for i, lb in ipairs(labels) do
+    local s = U.statBox(R, lb)
+    s:SetPoint("TOPLEFT", (i - 1) * 196, -44)
+    s:SetSize(188, 62)
+    s.v:ClearAllPoints()
+    s.v:SetPoint("BOTTOMLEFT", 12, 10)
+    s.x = NS.text(s, 11, NS.COL.muted)
+    s.x:SetPoint("BOTTOMRIGHT", -10, 11)
+    s.x:SetJustifyH("RIGHT")
+    v.st[i] = s
+  end
+  local ch = U.box(R, "Your basket vs the index")
+  ch:SetPoint("TOPLEFT", 0, -116)
+  ch:SetPoint("TOPRIGHT", 0, -116)
+  ch:SetHeight(176)
+  ch.chart = NS.Chart.New(ch)
+  ch.chart:SetPoint("TOPLEFT", ch, "TOPLEFT", 8, -34)
+  ch.chart:SetPoint("BOTTOMRIGHT", ch, "BOTTOMRIGHT", -8, 8)
+  ch.legend = NS.text(ch, 11, NS.COL.muted)
+  ch.legend:SetPoint("TOPRIGHT", -12, -12)
+  ch.legend:SetJustifyH("RIGHT")
+  v.ch = ch
+  local cols = {
+    { title = "ITEM", x = 8, w = 250, icon = true, sort = "name", desc = false },
+    { title = "OWNED", x = 262, w = 70, right = true, sort = "n" },
+    { title = "AVG PRICE", x = 340, w = 96, right = true, sort = "avg" },
+    { title = "PRICE NOW", x = 444, w = 96, right = true, sort = "price" },
+    { title = "VALUE", x = 548, w = 104, right = true, sort = "value" },
+    { title = "RETURN", x = 660, w = 88, right = true, sort = "ret" },
+  }
+  v.list = U.makeList(R, cols, 26, function(d) NS.OpenItem(d.id) end)
+  v.list:SetPoint("TOPLEFT", ch, "BOTTOMLEFT", 0, -10)
+  v.list:SetPoint("BOTTOMRIGHT", 0, 18)
+  v.list.sortKey, v.list.sortDesc = "value", true
+  v.list.onSort = function() NS.PaintViews() end
+  v.list.onEnter = function(row)
+    local d = row.data
+    local tl = U.tipLine
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(d.name, NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+    tl("On the list", NS.fmt(d.plan))
+    tl("Bought for this basket", NS.fmt(d.got))
+    tl("Owned now", NS.fmt(d.n))
+    if d.lost > 0 then tl("Used up or gone", NS.fmt(d.lost)) end
+    if d.avg then tl("Average price paid", NS.coin(math.floor(d.avg + 0.5))) end
+    if d.price then tl("Typical price now", NS.coin(d.price)) end
+    if d.proceeds > 0 then tl("Sold for, after the AH cut", NS.coin(math.floor(d.proceeds + 0.5))) tl("Profit on what you sold", signed(d.realized)) end
+    GameTooltip:AddLine("Click for price history.", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+  end
+  v.foot = NS.text(R, 10, NS.COL.muted)
+  v.foot:SetPoint("BOTTOMLEFT", 0, 0)
+  v.foot:SetPoint("BOTTOMRIGHT", 0, 0)
+  v.foot:SetWordWrap(true)
+  v.empty = NS.text(v, 13, NS.COL.ink2)
+  v.empty:SetPoint("CENTER", 0, 40)
+  v.empty:SetWidth(520)
+  v.empty:SetWordWrap(true)
+  v.empty:SetJustifyH("CENTER")
+  v.empty:SetText("No investments yet.\n\nRight-click an index on the Market tab, pick how much gold to spend and press " .. NS.color(NS.COL.gold, "Start tracking") .. ". What you buy of those items on the auction house then counts toward it, and you can follow how it does against the index here.")
+  return v
+end
+
+function NS.PaintInvestView(v)
+  local calc = NS.InvestCalc()
+  local has = #calc > 0
+  v.empty:SetShown(not has)
+  v.left:SetShown(has)
+  v.right:SetShown(has)
+  if not has then return end
+  local sel
+  for _, r in ipairs(calc) do if r.inv.uid == NS.db.invSel then sel = r end end
+  sel = sel or calc[#calc]
+  v.sel = sel.inv.uid
+  for _, c in ipairs(v.cards) do c:Hide() end
+  for i, r in ipairs(calc) do
+    local c = card(v, i)
+    local def = NS.def(r.inv.key)
+    c.uid = r.inv.uid
+    c.on = r == sel
+    c.bg:SetColorTexture(c.on and 0.973 or 0, c.on and 0.827 or 0, c.on and 0.42 or 0, c.on and 0.07 or 0.3)
+    c.sel:SetShown(c.on)
+    c.ic.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
+    c.nm:SetText(def and NS.shortName(def[2]) or r.inv.key)
+    c.sub:SetText(r.paid > 0 and NS.coin(math.floor(r.value + 0.5)) or ("Bought " .. r.got .. " of " .. r.want))
+    c.ret:SetText(r.pct and NS.pctColored(r.pct) or "")
+    c:Show()
+  end
+  v.hint:ClearAllPoints()
+  v.hint:SetPoint("TOPLEFT", 4, -(#calc * 62) - 6)
+  local r = sel
+  local def = NS.def(r.inv.key)
+  v.icon.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
+  v.title:SetText((def and NS.shortName(def[2]) or r.inv.key) .. " basket")
+  local status = r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
+  v.sub:SetText("Started " .. date("%b %d", r.inv.t) .. "  \194\183  " .. status)
+  local s = v.st
+  s[1].v:SetText(NS.coin(math.floor(r.value + 0.5)))
+  s[1].x:SetText(r.proceeds > 0 and ("+ " .. NS.coinShort(r.proceeds) .. " sold") or "")
+  s[2].v:SetText(NS.coin(math.floor(r.paid + 0.5)))
+  s[2].x:SetText("")
+  if r.paid > 0 then
+    s[3].v:SetText(signed(r.gain))
+    s[3].x:SetText(NS.pctColored(r.pct))
+  else
+    s[3].v:SetText(NS.color(NS.COL.muted, "\226\128\147"))
+    s[3].x:SetText("")
+  end
+  s[4].v:SetText(r.idxPct and NS.pctColored(r.idxPct) or NS.color(NS.COL.muted, "\226\128\147"))
+  if r.pct and r.idxPct then
+    local d = r.pct - r.idxPct
+    s[4].x:SetText(NS.color(d >= 0 and NS.COL.up or NS.COL.dn, (d >= 0 and "you're ahead " or "you're behind ") .. string.format("%.1f", math.abs(d)) .. " pts"))
+  else
+    s[4].x:SetText("")
+  end
+  local bt, bv = NS.InvestSeries(r)
+  local series = {}
+  local t0 = bt and bt[1] or r.inv.t
+  if def then
+    local iv, it2 = {}, {}
+    local all = NS.idx(r.inv.key) or {}
+    local ht = LOA_DATA.ht
+    for i = 1, #ht do
+      if all[i] and ht[i] >= math.min(t0, r.inv.t) - 3600 then it2[#it2 + 1] = ht[i] iv[#iv + 1] = all[i] end
+    end
+    if #iv > 0 then series[#series + 1] = { name = NS.shortName(def[2]) .. " index", t = it2, v = iv, unit = "idx", color = BLUE } end
+  end
+  if bt and #bt > 0 then table.insert(series, 1, { name = "Your basket", t = bt, v = bv, base = 100, unit = "idx", color = NS.COL.gold }) end
+  v.ch.legend:SetText(NS.color(NS.COL.gold, "Your basket") .. "   " .. NS.color(BLUE, "Index") .. NS.color(NS.COL.muted, "   % since you started"))
+  v.ch.chart:Draw(series, { span = 0, rel = true, emptyText = "The chart starts with your first purchase. Buy the items on the AH and open your mailbox to collect them." })
+  local items = {}
+  for _, it in ipairs(r.items) do items[#items + 1] = it end
+  NS.VU.sortBy(items, v.list.sortKey, v.list.sortDesc)
+  local D = LOA_DATA
+  v.list:Paint(items, function(row, d)
+    local cl = row.cells
+    local cat = D.cat[d.id]
+    row.ic.icon:SetTexture(NS.itemIcon(d.id))
+    row.ic:SetQuality(cat and cat[2])
+    local qc = cat and NS.QC[cat[2]] or NS.COL.ink
+    cl[1]:SetTextColor(qc[1], qc[2], qc[3])
+    cl[1]:SetText(d.name)
+    local full = d.n >= d.plan
+    cl[2]:SetText(NS.color(full and NS.COL.ink or NS.COL.muted, NS.fmt(d.n)) .. NS.color(NS.COL.muted, " / " .. NS.fmt(d.plan)))
+    cl[3]:SetText(d.avg and NS.coin(math.floor(d.avg + 0.5)) or NS.color(NS.COL.muted, "\226\128\147"))
+    cl[4]:SetText(d.price and NS.coin(d.price) or NS.color(NS.COL.muted, "\226\128\147"))
+    cl[5]:SetText(d.n > 0 and NS.coin(math.floor(d.value + 0.5)) or NS.color(NS.COL.muted, "\226\128\147"))
+    cl[6]:SetText(d.ret and NS.pctColored(d.ret) or NS.color(NS.COL.muted, "\226\128\147"))
+  end, "")
+  local cut = NS.Value.cut()
+  v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. AH purchases count when you open your mailbox. When you sell one of these items, it comes out of the basket first.")
 end

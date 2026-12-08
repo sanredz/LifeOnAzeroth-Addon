@@ -85,14 +85,51 @@ function L.RecordWorth(all)
   end
 end
 
-function L.RecordGold()
+local zeroCheck = false
+function L.RecordGold(confirmed)
   local c = L.me()
   local m = money()
   if not c or not m then return end
   local g = c.gold
   local last = g[#g]
   if last and last[2] == m then return end
+  if m == 0 and last and last[2] > 0 and not confirmed then
+    if not zeroCheck then
+      zeroCheck = true
+      C_Timer.After(10, function() zeroCheck = false pcall(L.RecordGold, true) end)
+    end
+    return
+  end
   g[#g + 1] = { now(), m }
+end
+
+local lastOwned = {}
+local function scanOwned()
+  local AH = C_AuctionHouse
+  if not AH or not AH.GetNumOwnedAuctions or not AH.GetOwnedAuctionInfo then return end
+  local _, k = L.me()
+  if not k then return end
+  local okN, n = pcall(AH.GetNumOwnedAuctions)
+  if not okN or type(n) ~= "number" then return end
+  local items, sig = {}, {}
+  for i = 1, n do
+    local ok, a = pcall(AH.GetOwnedAuctionInfo, i)
+    local id = ok and type(a) == "table" and a.itemKey and a.itemKey.itemID
+    if id then
+      local q = a.quantity or 1
+      local p = a.buyoutAmount or a.bidAmount or 0
+      local e = items[id]
+      if not e then e = { 0, p } items[id] = e end
+      e[1] = e[1] + q
+      if p > 0 and (e[2] == 0 or p < e[2]) then e[2] = p end
+    end
+  end
+  for id, e in pairs(items) do sig[#sig + 1] = id .. ":" .. e[1] .. ":" .. e[2] end
+  table.sort(sig)
+  local s = table.concat(sig, ",")
+  if lastOwned[k] == s then return end
+  lastOwned[k] = s
+  L.rec({ k = "owned", t = now(), items = items })
 end
 
 local function info(bag, slot)
@@ -163,6 +200,7 @@ local function rec(e)
   db.ledger[#db.ledger + 1] = e
   if NS.OnLedgerChanged then NS.OnLedgerChanged() end
 end
+L.rec = rec
 
 local nameToId
 function L.IdByName(name)
@@ -212,7 +250,8 @@ local function onPost(kind, loc, duration, quantity, unitPrice)
     if ok and type(d) == "number" then dep = d end
   end
   learnRate(id, duration, quantity, dep)
-  rec({ k = "post", t = now(), id = id, n = quantity or 1, p = unitPrice, d = dep, dur = duration, h = NS.myHouse and NS.myHouse() })
+  local okV, r = pcall(NS.Value.item, id, 1)
+  rec({ k = "post", t = now(), id = id, n = quantity or 1, p = unitPrice, d = dep, dur = duration, h = NS.myHouse and NS.myHouse(), v = okV and r and r.ev and math.floor(r.ev + 0.5) or nil })
 end
 
 local function learnAtAH()
@@ -491,6 +530,7 @@ function L.Init()
   f:RegisterEvent("MAIL_INBOX_UPDATE")
   f:RegisterEvent("ADDON_LOADED")
   f:RegisterEvent("AUCTION_HOUSE_SHOW")
+  f:RegisterEvent("OWNED_AUCTIONS_UPDATED")
   f:SetScript("OnEvent", function(_, ev, a1)
     if ev == "PLAYER_MONEY" then pcall(L.RecordGold)
     elseif ev == "PLAYER_ENTERING_WORLD" then pcall(L.RecordGold) later(L.ScanBags)
@@ -499,7 +539,10 @@ function L.Init()
     elseif ev == "BAG_UPDATE_DELAYED" or ev == "PLAYERBANKSLOTS_CHANGED" then later(L.ScanBags)
     elseif ev == "MAIL_INBOX_UPDATE" then pcall(scanMail)
     elseif ev == "ADDON_LOADED" then hookPosts()
-    elseif ev == "AUCTION_HOUSE_SHOW" then C_Timer.After(1, function() pcall(learnAtAH) end)
+    elseif ev == "AUCTION_HOUSE_SHOW" then
+      C_Timer.After(1, function() pcall(learnAtAH) end)
+      C_Timer.After(2, function() if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end end)
+    elseif ev == "OWNED_AUCTIONS_UPDATED" then pcall(scanOwned)
     end
   end)
 end

@@ -192,6 +192,8 @@ local function sortBy(list, key, desc)
   end)
 end
 
+NS.VU = { tipLine = tipLine, box = box, makeList = makeList, sortBy = sortBy }
+
 local function pct(v)
   if not v then return NS.color(NS.COL.muted, "\226\128\147") end
   return NS.pctColored(v)
@@ -403,6 +405,8 @@ local function statBox(parent, label)
   return s
 end
 
+NS.VU.statBox = statBox
+
 local function buildPort(parent)
   local v = CreateFrame("Frame", nil, parent)
   v:SetPoint("TOPLEFT", 16, -112)
@@ -414,6 +418,15 @@ local function buildPort(parent)
   gold.who:SetPoint("TOPRIGHT", -8, -6)
   gold.who.buttons[1].label:SetText("This character")
   gold.who.buttons[2].label:SetText("All characters")
+  gold.reset = NS.button(gold, 96, 22, "Reset history", 11)
+  gold.reset:SetPoint("RIGHT", gold.who, "LEFT", -8, 0)
+  gold.reset:SetScript("OnClick", function()
+    NS.Confirm("Start your net worth chart over from now? Your gold, items and auctions stay as they are. Only the chart history is cleared.", "Reset", function()
+      V.resetWorth()
+      if NS.Ledger then pcall(NS.Ledger.RecordWorth, true) end
+      NS.PaintViews()
+    end)
+  end)
   gold.now = NS.text(gold, 12, NS.COL.ink2)
   gold.now:SetPoint("TOPLEFT", 12, -44)
   gold.chart = NS.Chart.New(gold)
@@ -626,16 +639,19 @@ function NS.MoverSeries()
 end
 
 function NS.BuildViews(f)
-  local tabs = NS.segmented(f, { "market", "items", "port" }, function(k) NS.SetView(k) end, 100)
+  local tabs = NS.segmented(f, { "market", "items", "port", "inv" }, function(k) NS.SetView(k) end, 100)
   tabs:SetPoint("TOPLEFT", 250, -26)
   tabs.buttons[1].label:SetText("Market")
   tabs.buttons[2].label:SetText("Your items")
   tabs.buttons[3].label:SetText("Portfolio")
+  tabs.buttons[4].label:SetText("Investments")
   f.tabs = tabs
   views.items = buildItems(f.body)
   views.port = buildPort(f.body)
+  views.inv = NS.BuildInvestView(f.body)
   views.items:Hide()
   views.port:Hide()
+  views.inv:Hide()
 end
 
 function NS.SetView(k)
@@ -655,7 +671,7 @@ function NS.PaintViews()
   f.right:SetShown(current == "market")
   for k, v in pairs(views) do v:SetShown(k == current) end
   if not LOA_DATA then return end
-  if current == "items" then paintItems(views.items) elseif current == "port" then paintPort(views.port) end
+  if current == "items" then paintItems(views.items) elseif current == "port" then paintPort(views.port) elseif current == "inv" then NS.PaintInvestView(views.inv) end
 end
 
 local queued = false

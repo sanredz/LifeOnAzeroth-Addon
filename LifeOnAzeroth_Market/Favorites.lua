@@ -109,6 +109,10 @@ local function dialog(text, okText, edit, initial, cb)
   if edit then dlg.box:SetFocus() dlg.box:HighlightText() end
 end
 
+function NS.Confirm(text, okText, cb)
+  dialog(text, okText, false, nil, cb)
+end
+
 local function askName(prompt, initial, cb)
   dialog(prompt, "OK", true, initial, function(t)
     t = t and string.gsub(t, "^%s+", "") or ""

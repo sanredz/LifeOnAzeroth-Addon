@@ -370,61 +370,130 @@ function V.charWorth(c)
   return math.floor(total + 0.5), extra
 end
 
+local function goldGlitch(gold, i)
+  local g = gold[i]
+  if g[2] ~= 0 then return false end
+  local nx = gold[i + 1]
+  return nx and nx[2] > 0 and nx[1] - g[1] <= 600 or false
+end
+
 function V.worthSeries(all)
   local db = NS.db
   local me = NS.Ledger and select(2, NS.Ledger.me())
+  local from = db and db.worthFrom or 0
   local ev = {}
   for key, c in pairs(db and db.chars or {}) do
     if all or key == me then
-      for i, g in ipairs(c.gold or {}) do ev[#ev + 1] = { g[1], key, "g", g[2], nil, i } end
-      for i, w in ipairs(c.worth or {}) do ev[#ev + 1] = { w[1], key, "w", w[2], w[3], i } end
+      local gold, worth = c.gold or {}, c.worth or {}
+      for i, g in ipairs(gold) do if not goldGlitch(gold, i) then ev[#ev + 1] = { g[1], key, "g", g[2], nil, i } end end
+      for i, w in ipairs(worth) do ev[#ev + 1] = { w[1], key, "w", w[2], w[3], i } end
     end
   end
   local HOURS = { 12, 24, 48 }
   local nowT = time()
+  local unitCache = {}
+  local cut = V.cut()
+  local function unitVal(id, p)
+    local u = unitCache[id]
+    if u == nil then
+      local r = V.item(id, 1)
+      u = r and r.ev or 0
+      unitCache[id] = u
+    end
+    return math.min(p * (1 - cut), u)
+  end
   for _, e in ipairs(db and db.ledger or {}) do
-    if e.c and (all or e.c == me) and e.id then
-      if e.k == "post" and e.p and (e.n or 0) > 0 then
-        ev[#ev + 1] = { e.t or 0, e.c, "p", e.id, e.n, -1, e.p }
-        local gone = (e.t or 0) + ((HOURS[e.dur or 3] or 48) + 30 * 24) * 3600
-        if gone < nowT then ev[#ev + 1] = { gone, e.c, "x", e.id, e.n, -1 } end
-      elseif e.k == "sold" or e.k == "expired" or e.k == "cancelled" then
+    if e.c and (all or e.c == me) then
+      if e.k == "post" and e.id and e.p and (e.n or 0) > 0 then
+        local lot = { n = e.n, id = e.id, p = e.p, v = e.v }
+        ev[#ev + 1] = { e.t or 0, e.c, "p", e.id, lot, -1 }
+        local gone = (e.t or 0) + ((HOURS[e.dur or 3] or 48) + 1) * 3600
+        if gone < nowT then ev[#ev + 1] = { gone, e.c, "e", e.id, lot, -1 } end
+      elseif e.id and (e.k == "sold" or e.k == "expired" or e.k == "cancelled") then
         ev[#ev + 1] = { e.r or e.t or 0, e.c, "x", e.id, e.n or 1, -1 }
+      elseif e.k == "owned" and type(e.items) == "table" then
+        ev[#ev + 1] = { e.t or 0, e.c, "o", e.items, nil, -2 }
       end
     end
   end
   table.sort(ev, function(a, b) if a[1] ~= b[1] then return a[1] < b[1] end return a[6] < b[6] end)
   local G, I, X = {}, {}, {}
-  local open, listed = {}, 0
+  local open = {}
   local t, net, liquid = {}, {}, {}
   for _, e in ipairs(ev) do
     if e[3] == "g" then G[e[2]] = e[4]
     elseif e[3] == "w" then I[e[2]] = e[4] X[e[2]] = e[5] or 0
+    elseif e[3] == "o" then
+      local pre = e[2] .. ":"
+      for ok in pairs(open) do
+        if string.sub(ok, 1, #pre) == pre then open[ok] = nil end
+      end
+      for id, a in pairs(e[4]) do
+        local n, p = a[1] or 0, a[2] or 0
+        if n > 0 and p > 0 then open[pre .. id] = { { n = n, id = id, p = p } } end
+      end
     else
       local ok = e[2] .. ":" .. e[4]
-      local o = open[ok]
-      if not o then o = { n = 0, v = 0 } open[ok] = o end
+      local lots = open[ok]
+      if not lots then lots = {} open[ok] = lots end
       if e[3] == "p" then
-        local add = e[5] * e[7] * 0.95
-        o.n, o.v = o.n + e[5], o.v + add
-        listed = listed + add
-      elseif o.n > 0 then
-        local take = math.min(e[5], o.n)
-        local sub = o.v * take / o.n
-        o.n, o.v = o.n - take, o.v - sub
-        listed = listed - sub
+        lots[#lots + 1] = e[5]
+      elseif e[3] == "e" then
+        e[5].n = 0
+      else
+        local left = e[5]
+        for _, l in ipairs(lots) do
+          if left <= 0 then break end
+          local take = math.min(left, l.n)
+          l.n = l.n - take
+          left = left - take
+        end
       end
+      for k = #lots, 1, -1 do if lots[k].n <= 0 then table.remove(lots, k) end end
+    end
+    local listed = 0
+    for _, lots in pairs(open) do
+      for _, l in ipairs(lots) do listed = listed + l.n * (l.v and math.min(l.p * (1 - cut), l.v) or unitVal(l.id, l.p)) end
     end
     local g, i = 0, 0
     for k, v in pairs(G) do g = g + v + (X[k] or 0) end
     for k, v in pairs(X) do if G[k] == nil then g = g + v end end
     for _, v in pairs(I) do i = i + v end
     i = i + math.floor(math.max(0, listed) + 0.5)
-    if #t > 0 and e[1] - t[#t] <= 10 then
-      net[#net], liquid[#liquid] = g + i, g
-    else
-      t[#t + 1], net[#net + 1], liquid[#liquid + 1] = e[1], g + i, g
+    if e[1] >= from then
+      if #t > 0 and e[1] - t[#t] <= 10 then
+        net[#net], liquid[#liquid] = g + i, g
+      else
+        t[#t + 1], net[#net + 1], liquid[#liquid + 1] = e[1], g + i, g
+      end
     end
   end
-  return t, net, liquid
+  local byId = {}
+  for _, lots in pairs(open) do
+    for _, l in ipairs(lots) do if l.n > 0 then byId[l.id] = (byId[l.id] or 0) + l.n end end
+  end
+  return t, net, liquid, byId
+end
+
+function V.owned()
+  local db = NS.db
+  local out = {}
+  for _, c in pairs(db and db.chars or {}) do
+    for id, n in pairs(V.charItems(c)) do out[id] = (out[id] or 0) + n end
+  end
+  local _, _, _, listed = V.worthSeries(true)
+  for id, n in pairs(listed) do out[id] = (out[id] or 0) + n end
+  return out, listed
+end
+
+function V.resetWorth()
+  local db = NS.db
+  if not db then return end
+  local t = time()
+  db.worthFrom = t
+  for _, c in pairs(db.chars or {}) do
+    local g, w = c.gold and c.gold[#c.gold], c.worth and c.worth[#c.worth]
+    c.gold = g and { { t, g[2] } } or {}
+    c.worth = w and { { t, w[2], w[3] } } or {}
+  end
 end
