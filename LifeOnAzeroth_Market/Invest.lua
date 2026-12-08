@@ -562,6 +562,36 @@ local function price(id)
   return l and l[1] and l[1] > 0 and l[1] or nil
 end
 
+local function shadow(r, T, IT, held)
+  local key = ikey(r.inv)
+  local value, proceeds, paid = 0, 0, 0
+  for _, it in ipairs(r.items) do
+    local u, n = 0, 0
+    for _, e in ipairs(it.ev) do
+      if e[1] <= T then
+        if e.I == nil then e.I = idxAt(key, e[1]) or false end
+        local I = e.I
+        if I and I > 0 then
+          if e[2] > 0 then
+            u = u + e[3] / I
+            paid = paid + e[3]
+            n = n + e[2]
+          elseif n > 0 then
+            local rm = u * math.min(1, -e[2] / n)
+            u = u - rm
+            n = n + e[2]
+            if e[4] > 0 then proceeds = proceeds + rm * I end
+          end
+        end
+      end
+    end
+    if held and n > 0 then u = u * math.min(1, it.n / n) end
+    value = value + u * IT
+  end
+  if paid <= 0 then return nil end
+  return ((value + proceeds) / paid - 1) * 100
+end
+
 local cache, cacheT = nil, 0
 local doneQ
 function NS.InvestDirty()
@@ -708,8 +738,7 @@ function NS.InvestCalc(fresh)
     r.pct = r.paid > 0 and r.gain / r.paid * 100 or nil
     r.net = r.value * (1 - cut) + r.proceeds - r.paid
     local now = idxAt(ikey(inv), nowT)
-    local base = idxAt(ikey(inv), inv.t) or inv.base
-    r.idxPct = now and base and base > 0 and (now / base - 1) * 100 or nil
+    r.idxPct = now and shadow(r, nowT, now, true) or nil
     if r.want > 0 and r.got >= r.want and not inv.doneT then
       inv.doneT = nowT
       pcall(showToast, r)
@@ -737,10 +766,10 @@ end
 function NS.InvestSeries(r)
   local ht = LOA_DATA and LOA_DATA.ht
   if not ht then return nil end
-  local ts, vs = {}, {}
+  local ts, vs, is = {}, {}, {}
   local T = {}
   for _, it in ipairs(r.items) do for _, e in ipairs(it.ev) do T[#T + 1] = e[1] end end
-  if #T == 0 then return ts, vs end
+  if #T == 0 then return ts, vs, is end
   table.sort(T)
   local K = {}
   for i = 1, #T do if i == #T or T[i + 1] - T[i] > 600 then K[#K + 1] = T[i] end end
@@ -778,14 +807,18 @@ function NS.InvestSeries(r)
       if paid > 0 then
         ts[#ts + 1] = t
         vs[#vs + 1] = 100 + ((value + proceeds) / paid - 1) * 100
+        local IT = idxAt(ikey(r.inv), t)
+        local sp = IT and shadow(r, t, IT)
+        is[#ts] = sp and (100 + sp) or false
       end
     end
   end
   if r.paid > 0 and (#ts == 0 or nowT > ts[#ts]) then
     ts[#ts + 1] = nowT
     vs[#vs + 1] = 100 + (r.gain / r.paid) * 100
+    is[#ts] = r.idxPct and (100 + r.idxPct) or false
   end
-  return ts, vs
+  return ts, vs, is
 end
 
 function NS.InvestAddFromBags(uid)
@@ -904,7 +937,7 @@ function NS.BuildInvestView(parent)
     end)
   end)
   v.st = {}
-  local labels = { "VALUE NOW", "PUT IN", "RETURN", "INDEX SINCE YOU STARTED" }
+  local labels = { "VALUE NOW", "PUT IN", "RETURN", "INDEX, SAME BUYS" }
   local sw = 0
   for i, lb in ipairs(labels) do
     local s = U.statBox(R, lb)
@@ -915,6 +948,17 @@ function NS.BuildInvestView(parent)
     s.x = NS.text(s, 11, NS.COL.muted)
     s.x:SetPoint("BOTTOMRIGHT", -10, 11)
     s.x:SetJustifyH("RIGHT")
+    if i == 4 then
+      s:EnableMouse(true)
+      s:SetScript("OnEnter", function(self)
+        local c = v.cur and v.cur.inv.custom
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(c and "The market, same buys" or "The index, same buys", NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+        GameTooltip:AddLine("What the same gold would have made in the " .. (c and "market" or "index") .. ", put in on the same days you bought. Gold you add later only counts from when you add it, so the comparison stays fair.", 1, 1, 1, true)
+        GameTooltip:Show()
+      end)
+      s:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
     v.st[i] = s
   end
   local ch = U.box(R, "Your basket vs the index")
@@ -1023,7 +1067,7 @@ function NS.PaintInvestView(v)
   local custom = r.inv.custom
   v.cur = r
   v.icon.icon:SetTexture(iicon(r.inv))
-  local s4label = custom and "MARKET SINCE YOU STARTED" or "INDEX SINCE YOU STARTED"
+  local s4label = custom and "MARKET, SAME BUYS" or "INDEX, SAME BUYS"
   v.st[4].k:SetText(s4label)
   v.title:SetText(NS.InvestName(r.inv, "basket"))
   local status = r.want == 0 and "empty" or r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
@@ -1047,25 +1091,15 @@ function NS.PaintInvestView(v)
   else
     s[4].x:SetText("")
   end
-  local bt, bv = NS.InvestSeries(r)
+  local bt, bv, bi = NS.InvestSeries(r)
   local series = {}
-  local t0 = bt and bt[1] or r.inv.t
-  if def then
-    local iv, it2 = {}, {}
-    local all = NS.idx(ikey(r.inv)) or {}
-    local ht = LOA_DATA.ht
-    local from = math.min(t0, r.inv.t)
-    local b0 = idxAt(ikey(r.inv), from)
-    if b0 then it2[1], iv[1] = from, b0 end
-    for i = 1, #ht do
-      if all[i] and ht[i] > from then it2[#it2 + 1] = ht[i] iv[#iv + 1] = all[i] end
-    end
-    local nowT, nv = time(), idxAt(ikey(r.inv), time())
-    if nv and #it2 > 0 and nowT > it2[#it2] then it2[#it2 + 1] = nowT iv[#iv + 1] = nv end
-    if #iv > 0 then series[#series + 1] = { name = NS.shortName(def[2]) .. " index", t = it2, v = iv, unit = "idx", color = BLUE } end
+  if def and bt then
+    local it2, iv = {}, {}
+    for i = 1, #bt do if bi[i] then it2[#it2 + 1] = bt[i] iv[#iv + 1] = bi[i] end end
+    if #iv > 0 then series[#series + 1] = { name = (custom and "The market" or NS.shortName(def[2]) .. " index") .. ", same buys", t = it2, v = iv, base = 100, unit = "idx", color = BLUE } end
   end
   if bt and #bt > 0 then table.insert(series, 1, { name = "Your basket", t = bt, v = bv, base = 100, unit = "idx", color = NS.COL.gold }) end
-  v.ch.legend:SetText(NS.color(NS.COL.gold, "Your basket") .. "   " .. NS.color(BLUE, custom and "Market" or "Index") .. NS.color(NS.COL.muted, "   % since you started"))
+  v.ch.legend:SetText(NS.color(NS.COL.gold, "Your basket") .. "   " .. NS.color(BLUE, custom and "Market" or "Index") .. NS.color(NS.COL.muted, "   % on what you put in"))
   v.ch.chart:Draw(series, { span = 0, rel = true, emptyText = "The chart starts with your first purchase. Buy the items on the AH and open your mailbox to collect them." })
   local items = {}
   for _, it in ipairs(r.items) do items[#items + 1] = it end
