@@ -122,7 +122,14 @@ local function makeList(parent, cols, rowH, onRow)
     end
     r:SetScript("OnEnter", function(self) self.bg:SetColorTexture(1, 1, 1, 0.05) if L.onEnter then L.onEnter(self) end end)
     r:SetScript("OnLeave", function(self) self.bg:SetColorTexture(1, 1, 1, 0) GameTooltip:Hide() end)
-    r:SetScript("OnClick", function(self) if onRow and self.data then onRow(self.data) end end)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r:SetScript("OnClick", function(self, btn)
+      if btn == "RightButton" then
+        if L.onRight and self.data then L.onRight(self.data, self) end
+        return
+      end
+      if onRow and self.data then onRow(self.data) end
+    end)
     self.rows[i] = r
     return r
   end

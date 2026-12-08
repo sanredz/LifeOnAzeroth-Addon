@@ -349,6 +349,10 @@ local function build()
     c.fav = NS.MakeFavButton(hero)
     c.fav:SetPoint("RIGHT", add, "LEFT", -8, 0)
   end
+  if NS.MakeBasketButton then
+    c.bsk = NS.MakeBasketButton(hero, function() return cur and cur.id end)
+    c.bsk:SetPoint("RIGHT", c.fav or add, "LEFT", -8, 0)
+  end
 
   local stats = CreateFrame("Frame", nil, c)
   stats:SetPoint("TOPLEFT", 20, -126)

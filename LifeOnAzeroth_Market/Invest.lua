@@ -357,7 +357,19 @@ local function list()
   return db.inv
 end
 
+local function ikey(inv) return inv.custom and "F100" or inv.key end
+
+local function iicon(inv)
+  if inv.custom then
+    local id = inv.order[1]
+    return id and NS.itemIcon(id) or NS.iconPath("inv_misc_bag_07")
+  end
+  local def = NS.def(inv.key)
+  return def and NS.iconPath(def[4]) or 134400
+end
+
 function NS.InvestName(inv, word)
+  if inv.custom then return inv.name or "My basket" end
   local def = NS.def(inv.key)
   local nm = (def and NS.shortName(def[2]) or inv.key) .. (word and (" " .. word) or "")
   local c = 0
@@ -401,6 +413,126 @@ function NS.InvestRemove(uid)
   for i = #L, 1, -1 do if L[i].uid == uid then table.remove(L, i) end end
   NS.InvestDirty()
   if NS.PaintShop then pcall(NS.PaintShop) end
+end
+
+local function findInv(uid)
+  for _, inv in ipairs(list()) do if inv.uid == uid then return inv end end
+end
+
+local function changed()
+  NS.InvestDirty()
+  if NS.PaintShop then pcall(NS.PaintShop) end
+  if NS.PaintViews then pcall(NS.PaintViews) end
+end
+
+function NS.InvestSetQty(uid, id, qty)
+  local inv = findInv(uid)
+  if not inv or not inv.custom then return end
+  inv.added = inv.added or {}
+  if qty and qty > 0 then
+    if not inv.plan[id] then inv.order[#inv.order + 1] = id end
+    if (inv.plan[id] or 0) < qty then inv.doneT = nil end
+    inv.plan[id] = qty
+    inv.added[id] = inv.added[id] or time()
+  else
+    inv.plan[id] = nil
+    inv.added[id] = nil
+    if inv.manual then inv.manual[id] = nil end
+    for i = #inv.order, 1, -1 do if inv.order[i] == id then table.remove(inv.order, i) end end
+  end
+  changed()
+end
+
+function NS.InvestAskQty(inv, id, done)
+  local cur = inv.plan[id]
+  NS.AskText("How many " .. NS.itemName(id) .. " do you want in " .. NS.InvestName(inv) .. "?", tostring(cur or 1), function(t)
+    local n = tonumber(t)
+    if not n or n < 1 then return end
+    NS.InvestSetQty(inv.uid, id, math.floor(n))
+    if done then done() end
+  end)
+end
+
+function NS.InvestNewCustom(then_)
+  NS.AskText("Name your new basket", "", function(name)
+    local L = list()
+    local uid = time()
+    while findInv(uid) do uid = uid + 1 end
+    local inv = { uid = uid, key = "CUSTOM", custom = true, name = name, t = time(), plan = {}, order = {}, added = {}, base = idxAt("F100", time()) }
+    L[#L + 1] = inv
+    NS.db.invSel = uid
+    changed()
+    if then_ then then_(inv) end
+  end)
+end
+
+function NS.NewBasketMenu(anchor)
+  NS.FavMenu(anchor, {
+    { text = "Index basket", func = function()
+      local secs, by = {}, {}
+      for _, d in ipairs(LOA_DATA and LOA_DATA.defs or {}) do
+        if not by[d[3]] then by[d[3]] = {} secs[#secs + 1] = d[3] end
+        table.insert(by[d[3]], d)
+      end
+      local e = {}
+      for _, sname in ipairs(secs) do
+        e[#e + 1] = { text = sname, func = function()
+          local m = {}
+          for _, d in ipairs(by[sname]) do m[#m + 1] = { text = NS.shortName(d[2]), func = function() NS.OpenInvest(d[1]) end } end
+          NS.FavMenu(anchor, m)
+        end }
+      end
+      NS.FavMenu(anchor, e)
+    end },
+    { text = "Custom basket", func = function()
+      NS.InvestNewCustom(function()
+        NS.db.view = "inv"
+        if NS.SetView then pcall(NS.SetView, "inv") end
+        if NS.PaintViews then pcall(NS.PaintViews) end
+      end)
+    end },
+  })
+end
+
+function NS.BasketMenu(anchor, id)
+  local e = {}
+  for _, inv in ipairs(list()) do
+    if inv.custom then
+      local q = inv.plan[id]
+      e[#e + 1] = { text = NS.InvestName(inv) .. (q and ("  (" .. NS.fmt(q) .. ")") or ""), func = function()
+        NS.InvestAskQty(inv, id)
+      end }
+    end
+  end
+  e[#e + 1] = { text = "+ New custom basket", gold = true, func = function()
+    NS.InvestNewCustom(function(inv) NS.InvestAskQty(inv, id) end)
+  end }
+  NS.FavMenu(anchor, e)
+end
+
+function NS.MakeBasketButton(parent, getId)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(104, 24)
+  NS.fill(b, 0.973, 0.827, 0.42, 0.08):SetAllPoints()
+  NS.border(b, NS.COL.gold, 0.45)
+  b.t = NS.text(b, 11, NS.COL.gold)
+  b.t:SetPoint("CENTER")
+  b.t:SetText("Add to basket")
+  b:SetWidth(b.t:GetStringWidth() + 24)
+  b:SetScript("OnEnter", function(self)
+    NS.setBorderColor(self, NS.COL.gold, 0.9)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:AddLine("Investment baskets", NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+    GameTooltip:AddLine("Add this item to a basket of your own and follow how it does on the Investments tab.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function(self) NS.setBorderColor(self, NS.COL.gold, 0.45) GameTooltip:Hide() end)
+  b:SetScript("OnClick", function(self)
+    GameTooltip:Hide()
+    local id = getId()
+    if id then NS.BasketMenu(self, id) end
+  end)
+  return b
 end
 
 local SHORT_WAIT = 600
@@ -472,8 +604,7 @@ local function showToast(r)
       else self:Hide() end
     end)
   end
-  local def = NS.def(r.inv.key)
-  toast.ic.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
+  toast.ic.icon:SetTexture(iicon(r.inv))
   toast.t1:SetText(NS.InvestName(r.inv, "basket") .. " is complete")
   toast.t2:SetText("All " .. NS.fmt(r.want) .. " items bought for " .. NS.coin(math.floor(r.paid + 0.5)))
   toast.age = 0
@@ -499,7 +630,7 @@ function NS.InvestCalc(fresh)
       for _, inv in ipairs(L) do
         if left <= 0 then break end
         local x = st[inv.uid][e.id]
-        if x and (e.inv == inv.uid or not e.inv and e.t >= inv.t - 60) then
+        if x and (e.inv == inv.uid or not e.inv and e.t >= ((inv.added and inv.added[e.id]) or inv.t) - 60) then
           local take = e.inv and left or math.min(left, x.plan - x.got)
           if take > 0 then
             local c = e.g * take / e.n
@@ -576,8 +707,8 @@ function NS.InvestCalc(fresh)
     r.gain = r.value + r.proceeds - r.paid
     r.pct = r.paid > 0 and r.gain / r.paid * 100 or nil
     r.net = r.value * (1 - cut) + r.proceeds - r.paid
-    local now = idxAt(inv.key, nowT)
-    local base = idxAt(inv.key, inv.t) or inv.base
+    local now = idxAt(ikey(inv), nowT)
+    local base = idxAt(ikey(inv), inv.t) or inv.base
     r.idxPct = now and base and base > 0 and (now / base - 1) * 100 or nil
     if r.want > 0 and r.got >= r.want and not inv.doneT then
       inv.doneT = nowT
@@ -699,7 +830,7 @@ local function card(v, i)
   if c then return c end
   c = CreateFrame("Button", nil, v.left)
   c:SetSize(LEFT_W, 56)
-  c:SetPoint("TOPLEFT", 0, -(i - 1) * 62)
+  c:SetPoint("TOPLEFT", 0, -34 - (i - 1) * 62)
   c.bg = NS.fill(c, 0, 0, 0, 0.3)
   c.bg:SetAllPoints()
   NS.border(c, { 1, 1, 1 }, 0.06)
@@ -737,7 +868,7 @@ function NS.BuildInvestView(parent)
   v.hint = NS.text(v.left, 11, NS.COL.muted)
   v.hint:SetWidth(LEFT_W)
   v.hint:SetWordWrap(true)
-  v.hint:SetText("Right-click an index on the Market tab to start a new one.")
+  v.hint:SetText("Right-click a row in a custom basket to change or remove it.")
   local R = CreateFrame("Frame", nil, v)
   R:SetPoint("TOPLEFT", LEFT_W + 16, 0)
   R:SetPoint("BOTTOMRIGHT")
@@ -840,7 +971,22 @@ function NS.BuildInvestView(parent)
   v.empty:SetWidth(520)
   v.empty:SetWordWrap(true)
   v.empty:SetJustifyH("CENTER")
-  v.empty:SetText("No investments yet.\n\nRight-click an index on the Market tab, pick how much gold to spend and press " .. NS.color(NS.COL.gold, "Start tracking") .. ". What you buy of those items on the auction house then counts toward it, and you can follow how it does against the index here.")
+  v.empty:SetText("No investments yet.\n\nAn index basket spreads your gold over an index so it moves with it. A custom basket holds the items you pick yourself. What you buy for it on the auction house counts toward it, and you can follow how it does here.")
+  v.new = NS.button(v, LEFT_W, 26, "+ New basket", 12)
+  NS.border(v.new, NS.COL.gold, 0.45)
+  v.new.label:SetTextColor(NS.COL.gold[1], NS.COL.gold[2], NS.COL.gold[3])
+  v.new:SetScript("OnLeave", function(self) self.label:SetTextColor(NS.COL.gold[1], NS.COL.gold[2], NS.COL.gold[3]) self.bg:SetColorTexture(0, 0, 0, 0) end)
+  v.new:SetScript("OnClick", function(self) NS.NewBasketMenu(self) end)
+  v.list.onRight = function(d, row)
+    local r = v.cur
+    if not r or not r.inv.custom then return end
+    NS.FavMenu(row, {
+      { text = "Change amount", func = function() NS.InvestAskQty(r.inv, d.id) end },
+      { text = "Remove from basket", func = function()
+        NS.Confirm("Remove " .. d.name .. " from " .. NS.InvestName(r.inv) .. "? What you bought of it stops counting toward this basket.", "Remove", function() NS.InvestSetQty(r.inv.uid, d.id, 0) end)
+      end },
+    })
+  end
   return v
 end
 
@@ -848,6 +994,8 @@ function NS.PaintInvestView(v)
   local calc = NS.InvestCalc()
   local has = #calc > 0
   v.empty:SetShown(not has)
+  v.new:ClearAllPoints()
+  if has then v.new:SetPoint("TOPLEFT", v, "TOPLEFT", 0, 0) else v.new:SetPoint("TOP", v.empty, "BOTTOM", 0, -18) end
   v.left:SetShown(has)
   v.right:SetShown(has)
   if not has then return end
@@ -858,24 +1006,27 @@ function NS.PaintInvestView(v)
   for _, c in ipairs(v.cards) do c:Hide() end
   for i, r in ipairs(calc) do
     local c = card(v, i)
-    local def = NS.def(r.inv.key)
     c.uid = r.inv.uid
     c.on = r == sel
     c.bg:SetColorTexture(c.on and 0.973 or 0, c.on and 0.827 or 0, c.on and 0.42 or 0, c.on and 0.07 or 0.3)
     c.sel:SetShown(c.on)
-    c.ic.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
+    c.ic.icon:SetTexture(iicon(r.inv))
     c.nm:SetText(NS.InvestName(r.inv))
     c.sub:SetText(r.paid > 0 and NS.coin(math.floor(r.value + 0.5)) or ("Bought " .. r.got .. " of " .. r.want))
     c.ret:SetText(r.pct and NS.pctColored(r.pct) or "")
     c:Show()
   end
   v.hint:ClearAllPoints()
-  v.hint:SetPoint("TOPLEFT", 4, -(#calc * 62) - 6)
+  v.hint:SetPoint("TOPLEFT", 4, -34 - (#calc * 62) - 6)
   local r = sel
-  local def = NS.def(r.inv.key)
-  v.icon.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
+  local def = NS.def(ikey(r.inv))
+  local custom = r.inv.custom
+  v.cur = r
+  v.icon.icon:SetTexture(iicon(r.inv))
+  local s4label = custom and "THE MARKET SINCE YOU STARTED" or "THE INDEX SINCE YOU STARTED"
+  v.st[4].k:SetText(s4label)
   v.title:SetText(NS.InvestName(r.inv, "basket"))
-  local status = r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
+  local status = r.want == 0 and "empty" or r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
   v.sub:SetText("Started " .. date("%b %d", r.inv.t) .. "  \194\183  " .. status)
   local s = v.st
   s[1].v:SetText(NS.coin(math.floor(r.value + 0.5)))
@@ -901,20 +1052,20 @@ function NS.PaintInvestView(v)
   local t0 = bt and bt[1] or r.inv.t
   if def then
     local iv, it2 = {}, {}
-    local all = NS.idx(r.inv.key) or {}
+    local all = NS.idx(ikey(r.inv)) or {}
     local ht = LOA_DATA.ht
     local from = math.min(t0, r.inv.t)
-    local b0 = idxAt(r.inv.key, from)
+    local b0 = idxAt(ikey(r.inv), from)
     if b0 then it2[1], iv[1] = from, b0 end
     for i = 1, #ht do
       if all[i] and ht[i] > from then it2[#it2 + 1] = ht[i] iv[#iv + 1] = all[i] end
     end
-    local nowT, nv = time(), idxAt(r.inv.key, time())
+    local nowT, nv = time(), idxAt(ikey(r.inv), time())
     if nv and #it2 > 0 and nowT > it2[#it2] then it2[#it2 + 1] = nowT iv[#iv + 1] = nv end
     if #iv > 0 then series[#series + 1] = { name = NS.shortName(def[2]) .. " index", t = it2, v = iv, unit = "idx", color = BLUE } end
   end
   if bt and #bt > 0 then table.insert(series, 1, { name = "Your basket", t = bt, v = bv, base = 100, unit = "idx", color = NS.COL.gold }) end
-  v.ch.legend:SetText(NS.color(NS.COL.gold, "Your basket") .. "   " .. NS.color(BLUE, "Index") .. NS.color(NS.COL.muted, "   % since you started"))
+  v.ch.legend:SetText(NS.color(NS.COL.gold, "Your basket") .. "   " .. NS.color(BLUE, custom and "Market" or "Index") .. NS.color(NS.COL.muted, "   % since you started"))
   v.ch.chart:Draw(series, { span = 0, rel = true, emptyText = "The chart starts with your first purchase. Buy the items on the AH and open your mailbox to collect them." })
   local items = {}
   for _, it in ipairs(r.items) do items[#items + 1] = it end
@@ -945,7 +1096,7 @@ function NS.PaintInvestView(v)
     cl[6]:SetText(d.price and NS.coin(d.price) or dash)
     cl[7]:SetText(d.n > 0 and NS.coin(math.floor(d.value + 0.5)) or dash)
     cl[8]:SetText(d.ret and NS.pctColored(d.ret) or dash)
-  end, "")
+  end, custom and "Nothing in this basket yet. Search for an item at the top of the Market, open it and press " .. NS.color(NS.COL.gold, "Add to basket") .. "." or "")
   local cut = NS.Value.cut()
   v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. Purchases count once you collect them from the mailbox. Sold items leave the basket with their profit. Items you use, trade or mail away count as gone.")
 end

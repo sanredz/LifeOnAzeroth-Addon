@@ -121,6 +121,8 @@ local function askName(prompt, initial, cb)
   end)
 end
 
+NS.AskText = askName
+
 function NS.favNewGroup(then_)
   askName("Name the new group", "", function(name)
     local g = NS.favGroups()
