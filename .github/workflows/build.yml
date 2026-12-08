@@ -70,6 +70,8 @@ jobs:
           {
             echo "# Life on Azeroth: Market ${GITHUB_REF_NAME#v}"
             echo
+            awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md
+            echo
             echo "The companion app that keeps prices up to date is on GitHub: https://github.com/sanredz/LifeOnAzeroth-Addon/releases/tag/$GITHUB_REF_NAME"
           } > "$PKG/CHANGELOG.md"
           cd "$PKG"
