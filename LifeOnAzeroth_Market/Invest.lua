@@ -904,7 +904,7 @@ function NS.BuildInvestView(parent)
     end)
   end)
   v.st = {}
-  local labels = { "VALUE NOW", "PUT IN", "RETURN", "THE INDEX SINCE YOU STARTED" }
+  local labels = { "VALUE NOW", "PUT IN", "RETURN", "INDEX SINCE YOU STARTED" }
   local sw = 0
   for i, lb in ipairs(labels) do
     local s = U.statBox(R, lb)
@@ -1023,7 +1023,7 @@ function NS.PaintInvestView(v)
   local custom = r.inv.custom
   v.cur = r
   v.icon.icon:SetTexture(iicon(r.inv))
-  local s4label = custom and "THE MARKET SINCE YOU STARTED" or "THE INDEX SINCE YOU STARTED"
+  local s4label = custom and "MARKET SINCE YOU STARTED" or "INDEX SINCE YOU STARTED"
   v.st[4].k:SetText(s4label)
   v.title:SetText(NS.InvestName(r.inv, "basket"))
   local status = r.want == 0 and "empty" or r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
