@@ -111,6 +111,19 @@ local function addLines(tooltip, data)
   for _, k in ipairs(conf.order) do
     if NS.tipLineOn(k) then pcall(ROW[k], tooltip, x) end
   end
+  if NS.InvestOf then
+    local okI, hits = pcall(NS.InvestOf, id)
+    if okI then
+      for _, h in ipairs(hits) do
+        local def = NS.def(h.r.inv.key)
+        local nm = (def and NS.shortName(def[2]) or h.r.inv.key) .. " investment"
+        local it = h.it
+        local right = NS.fmt(it.n) .. " of " .. NS.fmt(it.plan)
+        if it.ret then right = right .. "  " .. NS.pctColored(it.ret) end
+        tooltip:AddDoubleLine(nm, right, NS.COL.gold[1], NS.COL.gold[2], NS.COL.gold[3], 1, 1, 1)
+      end
+    end
+  end
   tooltip:Show()
 end
 

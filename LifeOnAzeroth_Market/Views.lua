@@ -750,6 +750,7 @@ bankEv:SetScript("OnEvent", function()
 end)
 
 function NS.OnLedgerChanged()
+  if NS.InvestDirty then NS.InvestDirty() end
   pcall(paintBank)
   if queued then return end
   queued = true

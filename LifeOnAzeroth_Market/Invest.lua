@@ -373,6 +373,7 @@ function NS.InvestStart(key, res)
   L[#L + 1] = inv
   NS.db.invSel = inv.uid
   NS.db.view = "inv"
+  NS.InvestDirty()
   if NS.PaintShop then pcall(NS.PaintShop) end
   local m = NS.Main and NS.Main()
   if not m or not m:IsShown() then NS.Toggle() else NS.Refresh() end
@@ -381,8 +382,11 @@ end
 function NS.InvestRemove(uid)
   local L = list()
   for i = #L, 1, -1 do if L[i].uid == uid then table.remove(L, i) end end
+  NS.InvestDirty()
   if NS.PaintShop then pcall(NS.PaintShop) end
 end
+
+local SHORT_WAIT = 600
 
 local function events()
   local out = {}
@@ -396,6 +400,9 @@ local function events()
     for id, m in pairs(inv.manual or {}) do
       out[#out + 1] = { t = m.t or inv.t, k = "bought", id = id, n = m.n, g = m.cost, inv = inv.uid }
     end
+    for _, g in ipairs(inv.gone or {}) do
+      out[#out + 1] = { t = g[3], k = "gone", id = g[1], n = g[2], g = 0, inv = inv.uid }
+    end
   end
   table.sort(out, function(a, b) return a.t < b.t end)
   return out
@@ -406,15 +413,19 @@ local function price(id)
   return l and l[1] and l[1] > 0 and l[1] or nil
 end
 
-function NS.InvestCalc()
+local cache, cacheT = nil, 0
+function NS.InvestDirty() cache = nil end
+
+function NS.InvestCalc(fresh)
+  if cache and not fresh and GetTime and GetTime() - cacheT < 5 then return cache end
   local L = list()
   local out = {}
-  if #L == 0 or not LOA_DATA then return out end
+  if #L == 0 or not LOA_DATA then cache = out return out end
   local ev = events()
   local st = {}
   for _, inv in ipairs(L) do
     local s = {}
-    for id, q in pairs(inv.plan) do s[id] = { plan = q, got = 0, n = 0, cost = 0, paid = 0, proceeds = 0, realized = 0, ev = {} } end
+    for id, q in pairs(inv.plan) do s[id] = { plan = q, got = 0, n = 0, cost = 0, paid = 0, proceeds = 0, realized = 0, sold = 0, lost = 0, lostCost = 0, ev = {} } end
     st[inv.uid] = s
   end
   for _, e in ipairs(ev) do
@@ -433,6 +444,15 @@ function NS.InvestCalc()
           end
         end
       end
+    elseif e.k == "gone" then
+      local x = st[e.inv] and st[e.inv][e.id]
+      if x and x.n > 0 then
+        local take = math.min(e.n, x.n)
+        local avg = x.cost / x.n
+        x.n, x.cost = x.n - take, x.cost - avg * take
+        x.lost, x.lostCost = x.lost + take, x.lostCost + avg * take
+        x.ev[#x.ev + 1] = { e.t, -take, -avg * take, 0 }
+      end
     else
       local left = e.n
       for _, inv in ipairs(L) do
@@ -443,7 +463,7 @@ function NS.InvestCalc()
           local avg = x.cost / x.n
           local got = e.g * take / e.n
           x.n, x.cost = x.n - take, x.cost - avg * take
-          x.proceeds, x.realized = x.proceeds + got, x.realized + got - avg * take
+          x.proceeds, x.realized, x.sold = x.proceeds + got, x.realized + got - avg * take, x.sold + take
           x.ev[#x.ev + 1] = { e.t, -take, -avg * take, got }
           left = left - take
         end
@@ -452,33 +472,66 @@ function NS.InvestCalc()
   end
   local owned = NS.Value.owned()
   local cut = NS.Value.cut()
+  local nowT = time()
+  local changed = false
   for _, inv in ipairs(L) do
     local s = st[inv.uid]
-    local r = { inv = inv, items = {}, value = 0, paid = 0, proceeds = 0, cost = 0, got = 0, want = 0, net = 0 }
+    inv.short = type(inv.short) == "table" and inv.short or {}
+    local r = { inv = inv, items = {}, value = 0, paid = 0, proceeds = 0, cost = 0, got = 0, want = 0, net = 0, lostCost = 0 }
     for _, id in ipairs(inv.order) do
       local x = s[id]
-      local held = math.min(x.n, owned[id] or 0)
+      local held = math.min(x.n, math.max(0, owned[id] or 0))
       owned[id] = (owned[id] or 0) - held
+      local short = x.n - held
+      local sh = inv.short[id]
+      if short <= 0 then
+        inv.short[id] = nil
+      elseif not sh or sh[1] ~= short then
+        inv.short[id] = { short, nowT }
+      elseif nowT - sh[2] >= SHORT_WAIT then
+        inv.gone = inv.gone or {}
+        inv.gone[#inv.gone + 1] = { id, short, sh[2] }
+        inv.short[id] = nil
+        changed = true
+      end
       local p = price(id)
-      local it = { id = id, name = NS.itemName(id), plan = x.plan, got = x.got, n = held, lost = x.n - held, cost = x.cost, avg = x.n > 0 and x.cost / x.n or nil, price = p, value = held * (p or 0), paid = x.paid, proceeds = x.proceeds, realized = x.realized, ev = x.ev }
-      it.ret = it.cost > 0 and (it.value / it.cost - 1) * 100 or nil
+      local avg = x.n > 0 and x.cost / x.n or nil
+      local it = { id = id, name = NS.itemName(id), plan = x.plan, got = x.got, n = held, sold = x.sold, lost = x.lost + short, cost = held * (avg or 0), avg = avg, price = p, value = held * (p or 0), paid = x.paid, proceeds = x.proceeds, realized = x.realized, lostCost = x.lostCost + short * (avg or 0), ev = x.ev }
+      it.avgPaid = x.got > 0 and x.paid / x.got or nil
+      it.ret = it.paid > 0 and ((it.value + it.proceeds) / it.paid - 1) * 100 or nil
       r.items[#r.items + 1] = it
       r.value = r.value + it.value
       r.paid = r.paid + x.paid
       r.proceeds = r.proceeds + x.proceeds
-      r.cost = r.cost + x.cost
+      r.cost = r.cost + it.cost
+      r.lostCost = r.lostCost + it.lostCost
       r.got = r.got + math.min(x.got, x.plan)
       r.want = r.want + x.plan
     end
     r.gain = r.value + r.proceeds - r.paid
     r.pct = r.paid > 0 and r.gain / r.paid * 100 or nil
     r.net = r.value * (1 - cut) + r.proceeds - r.paid
-    local now = idxAt(inv.key, time())
+    local now = idxAt(inv.key, nowT)
     local base = idxAt(inv.key, inv.t) or inv.base
     r.idxPct = now and base and base > 0 and (now / base - 1) * 100 or nil
     out[#out + 1] = r
   end
+  if changed then return NS.InvestCalc(true) end
+  cache, cacheT = out, GetTime and GetTime() or 0
   return out
+end
+
+function NS.InvestOf(id)
+  local hits = {}
+  local any = false
+  for _, inv in ipairs(list()) do if inv.plan[id] then any = true break end end
+  if not any then return hits end
+  for _, r in ipairs(NS.InvestCalc()) do
+    for _, it in ipairs(r.items) do
+      if it.id == id then hits[#hits + 1] = { r = r, it = it } end
+    end
+  end
+  return hits
 end
 
 function NS.InvestSeries(r)
@@ -525,7 +578,7 @@ function NS.InvestSeries(r)
 end
 
 function NS.InvestAddFromBags(uid)
-  local calc = NS.InvestCalc()
+  local calc = NS.InvestCalc(true)
   local owned = NS.Value.owned()
   for _, r in ipairs(calc) do
     for _, it in ipairs(r.items) do owned[it.id] = (owned[it.id] or 0) - it.n end
@@ -544,10 +597,12 @@ function NS.InvestAddFromBags(uid)
           m.n, m.cost = m.n + take, m.cost + take * it.price
           inv.manual[it.id] = m
           added = added + take
+          if inv.short then inv.short[it.id] = nil end
         end
       end
     end
   end
+  NS.InvestDirty()
   return added
 end
 
@@ -663,12 +718,14 @@ function NS.BuildInvestView(parent)
   ch.legend:SetJustifyH("RIGHT")
   v.ch = ch
   local cols = {
-    { title = "ITEM", x = 8, w = 250, icon = true, sort = "name", desc = false },
-    { title = "OWNED", x = 262, w = 70, right = true, sort = "n" },
-    { title = "AVG PRICE", x = 340, w = 96, right = true, sort = "avg" },
-    { title = "PRICE NOW", x = 444, w = 96, right = true, sort = "price" },
-    { title = "VALUE", x = 548, w = 104, right = true, sort = "value" },
-    { title = "RETURN", x = 660, w = 88, right = true, sort = "ret" },
+    { title = "ITEM", x = 8, w = 196, icon = true, sort = "name", desc = false },
+    { title = "OWNED", x = 206, w = 64, right = true, sort = "n" },
+    { title = "SOLD", x = 274, w = 46, right = true, sort = "sold" },
+    { title = "GONE", x = 324, w = 46, right = true, sort = "lost" },
+    { title = "AVG PAID", x = 376, w = 88, right = true, sort = "avgPaid" },
+    { title = "PRICE NOW", x = 470, w = 88, right = true, sort = "price" },
+    { title = "VALUE", x = 564, w = 96, right = true, sort = "value" },
+    { title = "RETURN", x = 666, w = 82, right = true, sort = "ret" },
   }
   v.list = U.makeList(R, cols, 26, function(d) NS.OpenItem(d.id) end)
   v.list:SetPoint("TOPLEFT", ch, "BOTTOMLEFT", 0, -10)
@@ -683,10 +740,14 @@ function NS.BuildInvestView(parent)
     tl("On the list", NS.fmt(d.plan))
     tl("Bought for this basket", NS.fmt(d.got))
     tl("Owned now", NS.fmt(d.n))
-    if d.lost > 0 then tl("Used up or gone", NS.fmt(d.lost)) end
-    if d.avg then tl("Average price paid", NS.coin(math.floor(d.avg + 0.5))) end
+    if d.paid > 0 then tl("Paid in total", NS.coin(math.floor(d.paid + 0.5))) end
+    if d.avgPaid then tl("Average price paid", NS.coin(math.floor(d.avgPaid + 0.5))) end
     if d.price then tl("Typical price now", NS.coin(d.price)) end
-    if d.proceeds > 0 then tl("Sold for, after the AH cut", NS.coin(math.floor(d.proceeds + 0.5))) tl("Profit on what you sold", signed(d.realized)) end
+    if d.sold > 0 then
+      tl("Sold, after the AH cut", NS.fmt(d.sold) .. " for " .. NS.coin(math.floor(d.proceeds + 0.5)))
+      tl("Profit on what you sold", signed(d.realized))
+    end
+    if d.lost > 0 then tl("Used, traded or mailed away", NS.fmt(d.lost) .. ", " .. NS.color(NS.COL.dn, "-" .. NS.coin(math.floor(d.lostCost + 0.5)))) end
     GameTooltip:AddLine("Click for price history.", 0.6, 0.6, 0.6)
     GameTooltip:Show()
   end
@@ -784,13 +845,16 @@ function NS.PaintInvestView(v)
     cl[1]:SetText(d.name)
     local full = d.n >= d.plan
     cl[2]:SetText(NS.color(full and NS.COL.ink or NS.COL.muted, NS.fmt(d.n)) .. NS.color(NS.COL.muted, " / " .. NS.fmt(d.plan)))
-    cl[3]:SetText(d.avg and NS.coin(math.floor(d.avg + 0.5)) or NS.color(NS.COL.muted, "\226\128\147"))
-    cl[4]:SetText(d.price and NS.coin(d.price) or NS.color(NS.COL.muted, "\226\128\147"))
-    cl[5]:SetText(d.n > 0 and NS.coin(math.floor(d.value + 0.5)) or NS.color(NS.COL.muted, "\226\128\147"))
-    cl[6]:SetText(d.ret and NS.pctColored(d.ret) or NS.color(NS.COL.muted, "\226\128\147"))
+    local dash = NS.color(NS.COL.muted, "\226\128\147")
+    cl[3]:SetText(d.sold > 0 and NS.fmt(d.sold) or dash)
+    cl[4]:SetText(d.lost > 0 and NS.color(NS.COL.dn, NS.fmt(d.lost)) or dash)
+    cl[5]:SetText(d.avgPaid and NS.coin(math.floor(d.avgPaid + 0.5)) or dash)
+    cl[6]:SetText(d.price and NS.coin(d.price) or dash)
+    cl[7]:SetText(d.n > 0 and NS.coin(math.floor(d.value + 0.5)) or dash)
+    cl[8]:SetText(d.ret and NS.pctColored(d.ret) or dash)
   end, "")
   local cut = NS.Value.cut()
-  v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. AH purchases count when you open your mailbox. When you sell one of these items, it comes out of the basket first.")
+  v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. Purchases count when you open your mailbox. Selling these items takes them out of the basket with their profit. Items you use, trade or mail to someone else count as gone, at what you paid.")
 end
 
 local shop
