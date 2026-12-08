@@ -1381,6 +1381,11 @@ shopEv:SetScript("OnEvent", function(_, ev)
   NS.db.shopHidden = nil
   C_Timer.After(0.3, function()
     if not shop then shop = buildShop() end
+    shop.menu:Hide()
+    local sel = NS.db.shopSel
+    if sel then
+      for _, r in ipairs(NS.InvestCalc()) do if r.inv.uid == sel and leftOf(r) == 0 then NS.db.shopSel = nil end end
+    end
     pcall(paintShop)
   end)
 end)
