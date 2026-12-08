@@ -287,6 +287,7 @@ end
 for _, sc in ipairs({ 1, 2, 3, 4, 5, 6, 8 }) do
   IDX_TEST["R" .. sc] = function(c) return c[4] == 9 and c[5] == sc end
 end
+NS.IDX_TEST = IDX_TEST
 
 local function trimmedMean(L)
   table.sort(L)

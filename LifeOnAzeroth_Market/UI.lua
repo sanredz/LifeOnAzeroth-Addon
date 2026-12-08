@@ -212,11 +212,16 @@ local function indexRow(side, i)
       local cnt = NS.idxCount(self.def[1])
       if cnt then GameTooltip:AddLine(NS.fmt(cnt) .. " items.", NS.COL.muted[1], NS.COL.muted[2], NS.COL.muted[3]) end
       GameTooltip:AddLine("Click to add to the chart.", 0.6, 0.6, 0.6)
+      GameTooltip:AddLine("Right-click to invest in it.", 0.6, 0.6, 0.6)
       GameTooltip:Show()
     end
   end)
   r:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.973, 0.827, 0.42, self.on and 0.07 or 0) GameTooltip:Hide() end)
-  r:SetScript("OnClick", function(self) toggleIndex(self.def[1]) end)
+  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  r:SetScript("OnClick", function(self, btn)
+    if btn == "RightButton" then NS.OpenInvest(self.def[1]) return end
+    toggleIndex(self.def[1])
+  end)
   side.rows[i] = r
   return r
 end

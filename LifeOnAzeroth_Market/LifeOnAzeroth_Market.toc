@@ -20,6 +20,7 @@ Ledger.lua
 Value.lua
 Views.lua
 Favorites.lua
+Invest.lua
 Tooltip.lua
 Options.lua
 Notice.lua
