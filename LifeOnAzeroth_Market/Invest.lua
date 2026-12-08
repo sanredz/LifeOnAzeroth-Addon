@@ -439,6 +439,7 @@ function NS.InvestDirty()
   C_Timer.After(2, function()
     doneQ = false
     pcall(NS.InvestCalc, true)
+    if NS.PaintShop then pcall(NS.PaintShop) end
   end)
 end
 
@@ -776,8 +777,8 @@ function NS.BuildInvestView(parent)
   local sw = 0
   for i, lb in ipairs(labels) do
     local s = U.statBox(R, lb)
-    s:SetPoint("TOPLEFT", (i - 1) * 196, -44)
-    s:SetSize(188, 62)
+    s:SetPoint("TOPLEFT", (i - 1) * 189, -44)
+    s:SetSize(182, 62)
     s.v:ClearAllPoints()
     s.v:SetPoint("BOTTOMLEFT", 12, 10)
     s.x = NS.text(s, 11, NS.COL.muted)
@@ -808,7 +809,7 @@ function NS.BuildInvestView(parent)
   }
   v.list = U.makeList(R, cols, 26, function(d) NS.OpenItem(d.id) end)
   v.list:SetPoint("TOPLEFT", ch, "BOTTOMLEFT", 0, -10)
-  v.list:SetPoint("BOTTOMRIGHT", 0, 18)
+  v.list:SetPoint("BOTTOMRIGHT", 0, 38)
   v.list.sortKey, v.list.sortDesc = "value", true
   v.list.onSort = function() NS.PaintViews() end
   v.list.onEnter = function(row)
@@ -891,7 +892,7 @@ function NS.PaintInvestView(v)
   s[4].v:SetText(r.idxPct and NS.pctColored(r.idxPct) or NS.color(NS.COL.muted, "\226\128\147"))
   if r.pct and r.idxPct then
     local d = r.pct - r.idxPct
-    s[4].x:SetText(NS.color(d >= 0 and NS.COL.up or NS.COL.dn, (d >= 0 and "you're ahead " or "you're behind ") .. string.format("%.1f", math.abs(d)) .. " pts"))
+    s[4].x:SetText(NS.color(d >= 0 and NS.COL.up or NS.COL.dn, (d >= 0 and "ahead " or "behind ") .. string.format("%.1f", math.abs(d)) .. " pts"))
   else
     s[4].x:SetText("")
   end
@@ -946,7 +947,7 @@ function NS.PaintInvestView(v)
     cl[8]:SetText(d.ret and NS.pctColored(d.ret) or dash)
   end, "")
   local cut = NS.Value.cut()
-  v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. Purchases count when you open your mailbox. Selling these items takes them out of the basket with their profit. Items you use, trade or mail to someone else count as gone, at what you paid.")
+  v.foot:SetText("Value uses today's typical prices. Selling it all would bring about " .. NS.coin(math.floor(math.max(0, r.value * (1 - cut)) + 0.5)) .. " after the " .. math.floor(cut * 100 + 0.5) .. "% AH cut. Purchases count once you collect them from the mailbox. Sold items leave the basket with their profit. Items you use, trade or mail away count as gone.")
 end
 
 local shop
@@ -954,14 +955,15 @@ local SHOP_W, SHOP_ROW = 320, 30
 
 local function shopNeeds()
   local need, order = {}, {}
+  local sel = NS.db.shopSel
   for _, r in ipairs(NS.InvestCalc()) do
-    for _, it in ipairs(r.items) do
+    if not sel or r.inv.uid == sel then for _, it in ipairs(r.items) do
       local left = it.plan - math.min(it.got, it.plan)
       if left > 0 then
         if not need[it.id] then need[it.id] = { id = it.id, n = 0 } order[#order + 1] = need[it.id] end
         need[it.id].n = need[it.id].n + left
       end
-    end
+    end end
   end
   for _, e in ipairs(order) do
     local l = NS.latest(LOA_DATA.region, e.id)
@@ -975,7 +977,7 @@ end
 local function shopRow(i)
   local r = shop.rows[i]
   if r then return r end
-  r = CreateFrame("Button", nil, shop.list)
+  r = CreateFrame("Button", nil, shop.child)
   r:SetSize(SHOP_W - 24, SHOP_ROW)
   r:SetPoint("TOPLEFT", 0, -(i - 1) * SHOP_ROW)
   r.bg = NS.fill(r, 1, 1, 1, 0)
@@ -1032,10 +1034,32 @@ local function buildShop()
   f.close = NS.button(f, 22, 22, "\195\151", 15)
   f.close:SetPoint("TOPRIGHT", -6, -6)
   f.close:SetScript("OnClick", function() NS.db.shopHidden = true f:Hide() end)
-  f.list = CreateFrame("Frame", nil, f)
-  f.list:SetPoint("TOPLEFT", 12, -70)
-  f.list:SetPoint("TOPRIGHT", -12, -70)
+  f.pick = NS.button(f, SHOP_W - 24, 22, "", 12)
+  f.pick:SetPoint("TOPLEFT", 12, -64)
+  f.pick:SetScript("OnClick", function() if f.menu:IsShown() then f.menu:Hide() else NS.ShopMenu() end end)
+  f.menu = CreateFrame("Frame", nil, f)
+  f.menu:SetFrameStrata("DIALOG")
+  f.menu:SetPoint("TOPLEFT", f.pick, "BOTTOMLEFT", 0, -2)
+  f.menu:SetWidth(SHOP_W - 24)
+  f.menu:EnableMouse(true)
+  NS.fill(f.menu, 0.071, 0.055, 0.035, 0.99):SetAllPoints()
+  NS.border(f.menu, NS.COL.frame, 1)
+  f.menu:Hide()
+  f.menu.rows = {}
+  f.list = CreateFrame("ScrollFrame", nil, f)
+  f.list:SetPoint("TOPLEFT", 12, -94)
+  f.list:SetPoint("TOPRIGHT", -12, -94)
   f.list:SetHeight(10)
+  f.list:EnableMouseWheel(true)
+  f.child = CreateFrame("Frame", nil, f.list)
+  f.child:SetSize(SHOP_W - 24, 10)
+  f.list:SetScrollChild(f.child)
+  f.list:SetScript("OnMouseWheel", function(self, d)
+    local max = math.max(0, f.child:GetHeight() - self:GetHeight())
+    self:SetVerticalScroll(math.min(max, math.max(0, self:GetVerticalScroll() - d * SHOP_ROW * 2)))
+  end)
+  f.more = NS.text(f, 10, NS.COL.gold)
+  f.more:SetPoint("TOPRIGHT", f.list, "BOTTOMRIGHT", 0, -4)
   f.foot = NS.text(f, 10, NS.COL.muted)
   f.foot:SetPoint("BOTTOMLEFT", 12, 10)
   f.foot:SetWidth(SHOP_W - 24)
@@ -1045,17 +1069,29 @@ local function buildShop()
   return f
 end
 
+local function leftOf(r)
+  local n = 0
+  for _, it in ipairs(r.items) do n = n + math.max(0, it.plan - math.min(it.got, it.plan)) end
+  return n
+end
+
 local function paintShop()
   if not shop then return end
   local ah = AuctionHouseFrame
   if not ah or not ah:IsShown() or NS.db.shopHidden or not LOA_DATA then shop:Hide() return end
+  local calc = NS.InvestCalc()
+  local selR
+  for _, r in ipairs(calc) do if r.inv.uid == NS.db.shopSel then selR = r end end
+  if not selR then NS.db.shopSel = nil end
+  local open = 0
+  for _, r in ipairs(calc) do if leftOf(r) > 0 then open = open + 1 end end
+  if open == 0 and not selR then shop:Hide() return end
   local needs = shopNeeds()
-  if #needs == 0 then shop:Hide() return end
-  local maxRows = math.max(3, math.floor(((ah:GetHeight() or 600) - 120) / SHOP_ROW))
+  local total = 0
+  for _, e in ipairs(needs) do total = total + e.n end
+  shop.pick.text:SetText((selR and NS.InvestName(selR.inv, "basket") or "All baskets") .. "  h90")
   for _, r in ipairs(shop.rows) do r:Hide() end
-  local shown = math.min(#needs, maxRows)
-  for i = 1, shown do
-    local e = needs[i]
+  for i, e in ipairs(needs) do
     local r = shopRow(i)
     r.e = e
     local cat = LOA_DATA.cat[e.id]
@@ -1068,10 +1104,62 @@ local function paintShop()
     r.n:SetText(NS.fmt(e.n) .. "x")
     r:Show()
   end
+  local maxRows = math.max(3, math.floor(((ah:GetHeight() or 600) - 150) / SHOP_ROW))
+  local shown = math.max(1, math.min(#needs, maxRows))
+  shop.child:SetHeight(math.max(1, #needs * SHOP_ROW))
+  shop.list:SetHeight(shown * SHOP_ROW)
+  shop.list:SetVerticalScroll(math.min(shop.list:GetVerticalScroll(), math.max(0, (#needs - shown) * SHOP_ROW)))
+  shop.more:SetText(#needs > shown and ("Scroll for " .. (#needs - shown) .. " more") or "")
+  shop.empty = shop.empty or NS.text(shop, 12, NS.COL.up)
+  shop.empty:SetPoint("TOPLEFT", 12, -100)
+  shop.empty:SetText(#needs == 0 and "Everything for this basket is bought." or "")
+  shop.foot:SetText((total > 0 and (NS.fmt(total) .. " items left to buy. ") or "") .. "What you buy counts toward your baskets when you collect it from the mailbox.")
   shop:ClearAllPoints()
   shop:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0)
-  shop:SetHeight(70 + shown * SHOP_ROW + 40)
+  shop:SetHeight(94 + shown * SHOP_ROW + 18 + 44)
   shop:Show()
+end
+
+function NS.ShopMenu()
+  local m = shop.menu
+  for _, b in ipairs(m.rows) do b:Hide() end
+  local opts = { { nil, "All baskets" } }
+  for _, r in ipairs(NS.InvestCalc()) do
+    local n = leftOf(r)
+    opts[#opts + 1] = { r.inv.uid, NS.InvestName(r.inv, "basket"), n }
+  end
+  for i, o in ipairs(opts) do
+    local b = m.rows[i]
+    if not b then
+      b = CreateFrame("Button", nil, m)
+      b:SetSize(SHOP_W - 26, 22)
+      b:SetPoint("TOPLEFT", 1, -1 - (i - 1) * 22)
+      b.bg = NS.fill(b, 1, 1, 1, 0)
+      b.bg:SetAllPoints()
+      b.l = NS.text(b, 12, NS.COL.ink)
+      b.l:SetPoint("LEFT", 8, 0)
+      b.r = NS.text(b, 10, NS.COL.muted)
+      b.r:SetPoint("RIGHT", -8, 0)
+      b:SetScript("OnEnter", function(self) self.bg:SetColorTexture(1, 1, 1, 0.06) end)
+      b:SetScript("OnLeave", function(self) self.bg:SetColorTexture(1, 1, 1, 0) end)
+      b:SetScript("OnClick", function(self)
+        NS.db.shopSel = self.uid
+        m:Hide()
+        shop.list:SetVerticalScroll(0)
+        paintShop()
+      end)
+      m.rows[i] = b
+    end
+    b.uid = o[1]
+    local on = NS.db.shopSel == o[1]
+    local c = on and NS.COL.gold or NS.COL.ink
+    b.l:SetTextColor(c[1], c[2], c[3])
+    b.l:SetText(o[2])
+    b.r:SetText(o[3] and (o[3] > 0 and (NS.fmt(o[3]) .. " left") or "done") or "")
+    b:Show()
+  end
+  m:SetHeight(#opts * 22 + 2)
+  m:Show()
 end
 NS.PaintShop = paintShop
 
