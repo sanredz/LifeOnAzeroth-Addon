@@ -115,8 +115,7 @@ local function addLines(tooltip, data)
     local okI, hits = pcall(NS.InvestOf, id)
     if okI then
       for _, h in ipairs(hits) do
-        local def = NS.def(h.r.inv.key)
-        local nm = (def and NS.shortName(def[2]) or h.r.inv.key) .. " investment"
+        local nm = NS.InvestName(h.r.inv, "basket")
         local it = h.it
         local right = NS.fmt(it.n) .. " of " .. NS.fmt(it.plan)
         if it.ret then right = right .. "  " .. NS.pctColored(it.ret) end

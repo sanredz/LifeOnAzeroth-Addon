@@ -346,7 +346,24 @@ local DAY = 86400
 local function list()
   local db = NS.db
   if type(db.inv) ~= "table" then db.inv = {} end
+  local mx = {}
+  for _, inv in ipairs(db.inv) do if inv.num then mx[inv.key] = math.max(mx[inv.key] or 0, inv.num) end end
+  for _, inv in ipairs(db.inv) do
+    if not inv.num then
+      mx[inv.key] = (mx[inv.key] or 0) + 1
+      inv.num = mx[inv.key]
+    end
+  end
   return db.inv
+end
+
+function NS.InvestName(inv, word)
+  local def = NS.def(inv.key)
+  local nm = (def and NS.shortName(def[2]) or inv.key) .. (word and (" " .. word) or "")
+  local c = 0
+  for _, x in ipairs(list()) do if x.key == inv.key then c = c + 1 end end
+  if c > 1 or (inv.num or 1) > 1 then nm = nm .. " #" .. (inv.num or 1) end
+  return nm
 end
 
 local function idxAt(key, t)
@@ -414,7 +431,54 @@ local function price(id)
 end
 
 local cache, cacheT = nil, 0
-function NS.InvestDirty() cache = nil end
+local doneQ
+function NS.InvestDirty()
+  cache = nil
+  if doneQ or not C_Timer or type(NS.db.inv) ~= "table" or #NS.db.inv == 0 then return end
+  doneQ = true
+  C_Timer.After(2, function()
+    doneQ = false
+    pcall(NS.InvestCalc, true)
+  end)
+end
+
+local toast
+local function showToast(r)
+  if not toast then
+    toast = CreateFrame("Frame", nil, UIParent)
+    toast:SetSize(340, 60)
+    toast:SetPoint("TOP", 0, -150)
+    toast:SetFrameStrata("HIGH")
+    toast:EnableMouse(false)
+    NS.fill(toast, 0.067, 0.059, 0.051, 0.94):SetAllPoints()
+    NS.border(toast, { 1, 1, 1 }, 0.08)
+    local bar = toast:CreateTexture(nil, "ARTWORK")
+    bar:SetSize(3, 60)
+    bar:SetPoint("LEFT")
+    bar:SetColorTexture(NS.COL.gold[1], NS.COL.gold[2], NS.COL.gold[3], 1)
+    toast.ic = NS.iconBox(toast, 34)
+    toast.ic:SetPoint("LEFT", 16, 0)
+    toast.t1 = NS.text(toast, 14, NS.COL.title, true)
+    toast.t1:SetPoint("TOPLEFT", 62, -13)
+    toast.t2 = NS.text(toast, 11, NS.COL.ink2)
+    toast.t2:SetPoint("BOTTOMLEFT", 62, 13)
+    toast:SetScript("OnUpdate", function(self, el)
+      self.age = self.age + el
+      local a = self.age
+      if a < 0.35 then self:SetAlpha(a / 0.35)
+      elseif a < 5 then self:SetAlpha(1)
+      elseif a < 6.2 then self:SetAlpha(1 - (a - 5) / 1.2)
+      else self:Hide() end
+    end)
+  end
+  local def = NS.def(r.inv.key)
+  toast.ic.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
+  toast.t1:SetText(NS.InvestName(r.inv, "basket") .. " is complete")
+  toast.t2:SetText("All " .. NS.fmt(r.want) .. " items bought for " .. NS.coin(math.floor(r.paid + 0.5)))
+  toast.age = 0
+  toast:SetAlpha(0)
+  toast:Show()
+end
 
 function NS.InvestCalc(fresh)
   if cache and not fresh and GetTime and GetTime() - cacheT < 5 then return cache end
@@ -514,6 +578,10 @@ function NS.InvestCalc(fresh)
     local now = idxAt(inv.key, nowT)
     local base = idxAt(inv.key, inv.t) or inv.base
     r.idxPct = now and base and base > 0 and (now / base - 1) * 100 or nil
+    if r.want > 0 and r.got >= r.want and not inv.doneT then
+      inv.doneT = nowT
+      pcall(showToast, r)
+    end
     out[#out + 1] = r
   end
   if changed then return NS.InvestCalc(true) end
@@ -541,6 +609,8 @@ function NS.InvestSeries(r)
   for _, it in ipairs(r.items) do if it.ev[1] then first = math.min(first, it.ev[1][1]) end end
   local ts, vs = {}, {}
   if first == math.huge then return ts, vs end
+  local nowT = time()
+  ts[1], vs[1] = first, 100
   local H = {}
   for _, it in ipairs(r.items) do H[it.id] = NS.hist(it.id) end
   local last = {}
@@ -551,12 +621,12 @@ function NS.InvestSeries(r)
       local p = h and h.med[i]
       if p and p > 0 then last[it.id] = p end
     end
-    if t >= first - 3600 then
+    if t > first and t < nowT then
       local value, paid, proceeds = 0, 0, 0
       for _, it in ipairs(r.items) do
         local n = 0
         for _, e in ipairs(it.ev) do
-          if e[1] <= t + 3600 then
+          if e[1] <= t then
             n = n + e[2]
             if e[2] > 0 then paid = paid + e[3] end
             proceeds = proceeds + e[4]
@@ -570,8 +640,8 @@ function NS.InvestSeries(r)
       end
     end
   end
-  if r.paid > 0 then
-    ts[#ts + 1] = time()
+  if r.paid > 0 and nowT > ts[#ts] then
+    ts[#ts + 1] = nowT
     vs[#vs + 1] = 100 + (r.gain / r.paid) * 100
   end
   return ts, vs
@@ -784,7 +854,7 @@ function NS.PaintInvestView(v)
     c.bg:SetColorTexture(c.on and 0.973 or 0, c.on and 0.827 or 0, c.on and 0.42 or 0, c.on and 0.07 or 0.3)
     c.sel:SetShown(c.on)
     c.ic.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
-    c.nm:SetText(def and NS.shortName(def[2]) or r.inv.key)
+    c.nm:SetText(NS.InvestName(r.inv))
     c.sub:SetText(r.paid > 0 and NS.coin(math.floor(r.value + 0.5)) or ("Bought " .. r.got .. " of " .. r.want))
     c.ret:SetText(r.pct and NS.pctColored(r.pct) or "")
     c:Show()
@@ -794,7 +864,7 @@ function NS.PaintInvestView(v)
   local r = sel
   local def = NS.def(r.inv.key)
   v.icon.icon:SetTexture(def and NS.iconPath(def[4]) or 134400)
-  v.title:SetText((def and NS.shortName(def[2]) or r.inv.key) .. " basket")
+  v.title:SetText(NS.InvestName(r.inv, "basket"))
   local status = r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
   v.sub:SetText("Started " .. date("%b %d", r.inv.t) .. "  \194\183  " .. status)
   local s = v.st
@@ -823,9 +893,14 @@ function NS.PaintInvestView(v)
     local iv, it2 = {}, {}
     local all = NS.idx(r.inv.key) or {}
     local ht = LOA_DATA.ht
+    local from = math.min(t0, r.inv.t)
+    local b0 = idxAt(r.inv.key, from)
+    if b0 then it2[1], iv[1] = from, b0 end
     for i = 1, #ht do
-      if all[i] and ht[i] >= math.min(t0, r.inv.t) - 3600 then it2[#it2 + 1] = ht[i] iv[#iv + 1] = all[i] end
+      if all[i] and ht[i] > from then it2[#it2 + 1] = ht[i] iv[#iv + 1] = all[i] end
     end
+    local nowT, nv = time(), idxAt(r.inv.key, time())
+    if nv and #it2 > 0 and nowT > it2[#it2] then it2[#it2 + 1] = nowT iv[#iv + 1] = nv end
     if #iv > 0 then series[#series + 1] = { name = NS.shortName(def[2]) .. " index", t = it2, v = iv, unit = "idx", color = BLUE } end
   end
   if bt and #bt > 0 then table.insert(series, 1, { name = "Your basket", t = bt, v = bv, base = 100, unit = "idx", color = NS.COL.gold }) end
@@ -843,8 +918,16 @@ function NS.PaintInvestView(v)
     local qc = cat and NS.QC[cat[2]] or NS.COL.ink
     cl[1]:SetTextColor(qc[1], qc[2], qc[3])
     cl[1]:SetText(d.name)
+    local filled = d.got >= d.plan
+    if not row.tint then
+      row.tint = row:CreateTexture(nil, "BACKGROUND", nil, -2)
+      row.tint:SetAllPoints()
+      row.tint:SetColorTexture(NS.COL.up[1], NS.COL.up[2], NS.COL.up[3], 0.09)
+    end
+    row.tint:SetShown(filled)
     local full = d.n >= d.plan
-    cl[2]:SetText(NS.color(full and NS.COL.ink or NS.COL.muted, NS.fmt(d.n)) .. NS.color(NS.COL.muted, " / " .. NS.fmt(d.plan)))
+    local mark = filled and "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t " or ""
+    cl[2]:SetText(mark .. NS.color(filled and NS.COL.up or full and NS.COL.ink or NS.COL.muted, NS.fmt(d.n)) .. NS.color(NS.COL.muted, " / " .. NS.fmt(d.plan)))
     local dash = NS.color(NS.COL.muted, "\226\128\147")
     cl[3]:SetText(d.sold > 0 and NS.fmt(d.sold) or dash)
     cl[4]:SetText(d.lost > 0 and NS.color(NS.COL.dn, NS.fmt(d.lost)) or dash)
