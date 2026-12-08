@@ -121,6 +121,7 @@ local function addLines(tooltip, data)
         if it.ret then right = right .. "  " .. NS.pctColored(it.ret) end
         tooltip:AddDoubleLine(nm, right, NS.COL.gold[1], NS.COL.gold[2], NS.COL.gold[3], 1, 1, 1)
       end
+      if #hits > 1 then tooltip:AddLine("Sold or used ones come out of the oldest basket first.", NS.COL.muted[1], NS.COL.muted[2], NS.COL.muted[3], true) end
     end
   end
   tooltip:Show()
