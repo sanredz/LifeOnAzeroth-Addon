@@ -605,23 +605,32 @@ end
 function NS.InvestSeries(r)
   local ht = LOA_DATA and LOA_DATA.ht
   if not ht then return nil end
-  local first = math.huge
-  for _, it in ipairs(r.items) do if it.ev[1] then first = math.min(first, it.ev[1][1]) end end
   local ts, vs = {}, {}
-  if first == math.huge then return ts, vs end
+  local T = {}
+  for _, it in ipairs(r.items) do for _, e in ipairs(it.ev) do T[#T + 1] = e[1] end end
+  if #T == 0 then return ts, vs end
+  table.sort(T)
+  local K = {}
+  for i = 1, #T do if i == #T or T[i + 1] - T[i] > 600 then K[#K + 1] = T[i] end end
+  T = K
   local nowT = time()
-  ts[1], vs[1] = first, 100
+  local first = T[1]
+  for i = 1, #ht do if ht[i] > first and ht[i] < nowT then T[#T + 1] = ht[i] end end
+  table.sort(T)
   local H = {}
   for _, it in ipairs(r.items) do H[it.id] = NS.hist(it.id) end
-  local last = {}
-  for i = 1, #ht do
-    local t = ht[i]
-    for _, it in ipairs(r.items) do
-      local h = H[it.id]
-      local p = h and h.med[i]
-      if p and p > 0 then last[it.id] = p end
-    end
-    if t > first and t < nowT then
+  local hi, last, prev = 0, {}, nil
+  for _, t in ipairs(T) do
+    if t ~= prev and t < nowT then
+      prev = t
+      while hi < #ht and ht[hi + 1] <= t do
+        hi = hi + 1
+        for _, it in ipairs(r.items) do
+          local h = H[it.id]
+          local p = h and h.med[hi]
+          if p and p > 0 then last[it.id] = p end
+        end
+      end
       local value, paid, proceeds = 0, 0, 0
       for _, it in ipairs(r.items) do
         local n = 0
@@ -640,7 +649,7 @@ function NS.InvestSeries(r)
       end
     end
   end
-  if r.paid > 0 and nowT > ts[#ts] then
+  if r.paid > 0 and (#ts == 0 or nowT > ts[#ts]) then
     ts[#ts + 1] = nowT
     vs[#vs + 1] = 100 + (r.gain / r.paid) * 100
   end
