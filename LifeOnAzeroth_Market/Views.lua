@@ -645,7 +645,7 @@ function NS.MoverSeries()
 end
 
 function NS.BuildViews(f)
-  local tabs = NS.segmented(f, { "market", "items", "port", "inv" }, function(k) NS.SetView(k) end, 100)
+  local tabs = NS.segmented(f, { "market", "items", "port", "inv" }, function(k) NS.SetView(k) end, 90)
   tabs:SetPoint("TOPLEFT", 250, -26)
   tabs.buttons[1].label:SetText("Market")
   tabs.buttons[2].label:SetText("Your items")

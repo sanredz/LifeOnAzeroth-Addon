@@ -54,19 +54,17 @@ function NS.InvestBasket(key, budget)
   local pool = members(key)
   local res = { pool = #pool, min = minBudget(pool), items = {}, spent = 0, budget = budget }
   if not res.min or budget < res.min then return res end
-  local n = math.min(MAX_ITEMS, #pool)
   local pick, alloc
-  for _ = 1, 20 do
+  for n = math.min(MAX_ITEMS, #pool), MIN_ITEMS, -1 do
     alloc = budget / n
-    pick = {}
+    local p = {}
     for _, e in ipairs(pool) do
-      if #pick >= n then break end
-      if e.price <= alloc then pick[#pick + 1] = e end
+      if #p >= n then break end
+      if e.price <= alloc then p[#p + 1] = e end
     end
-    if #pick == n or #pick < MIN_ITEMS then break end
-    n = #pick
+    if #p == n then pick = p break end
   end
-  if #pick < MIN_ITEMS then return res end
+  if not pick then return res end
   alloc = budget / #pick
   for _, e in ipairs(pick) do
     local cap = math.max(1, math.min(math.floor(e.perDay * 3), e.listed))
