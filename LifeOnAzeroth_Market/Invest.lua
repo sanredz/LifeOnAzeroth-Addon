@@ -562,6 +562,11 @@ local function price(id)
   return l and l[1] and l[1] > 0 and l[1] or nil
 end
 
+local function pct1(x)
+  x = math.floor(x * 10 + 0.5) / 10
+  return (x > 0 and "+" or x < 0 and "\226\136\146" or "") .. string.format("%.1f", math.abs(x)) .. "%"
+end
+
 local function shadow(r, T, IT, held)
   local key = ikey(r.inv)
   local value, proceeds, paid = 0, 0, 0
@@ -937,7 +942,7 @@ function NS.BuildInvestView(parent)
     end)
   end)
   v.st = {}
-  local labels = { "VALUE NOW", "PUT IN", "RETURN", "INDEX, SAME BUYS" }
+  local labels = { "VALUE NOW", "PUT IN", "RETURN", "VS THE INDEX" }
   local sw = 0
   for i, lb in ipairs(labels) do
     local s = U.statBox(R, lb)
@@ -953,8 +958,14 @@ function NS.BuildInvestView(parent)
       s:SetScript("OnEnter", function(self)
         local c = v.cur and v.cur.inv.custom
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine(c and "The market, same buys" or "The index, same buys", NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
-        GameTooltip:AddLine("What the same gold would have made in the " .. (c and "market" or "index") .. ", put in on the same days you bought. Gold you add later only counts from when you add it, so the comparison stays fair.", 1, 1, 1, true)
+        local r = v.cur
+        GameTooltip:AddLine(c and "Your basket vs the market" or "Your basket vs the index", NS.COL.title[1], NS.COL.title[2], NS.COL.title[3])
+        if r and r.pct and r.idxPct then
+          GameTooltip:AddDoubleLine("Your basket", pct1(r.pct), 1, 1, 1, 1, 1, 1)
+          GameTooltip:AddDoubleLine((c and "The market" or "The index") .. " with the same gold", pct1(r.idxPct), 1, 1, 1, 1, 1, 1)
+          GameTooltip:AddLine(" ")
+        end
+        GameTooltip:AddLine("Ahead is the gap between the two, in percentage points. The " .. (c and "market" or "index") .. " gets the same gold on the same days you bought, so the comparison stays fair.", NS.COL.muted[1], NS.COL.muted[2], NS.COL.muted[3], true)
         GameTooltip:Show()
       end)
       s:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1067,7 +1078,7 @@ function NS.PaintInvestView(v)
   local custom = r.inv.custom
   v.cur = r
   v.icon.icon:SetTexture(iicon(r.inv))
-  local s4label = custom and "MARKET, SAME BUYS" or "INDEX, SAME BUYS"
+  local s4label = custom and "VS THE MARKET" or "VS THE INDEX"
   v.st[4].k:SetText(s4label)
   v.title:SetText(NS.InvestName(r.inv, "basket"))
   local status = r.want == 0 and "empty" or r.got >= r.want and "all items bought" or ("bought " .. NS.fmt(r.got) .. " of " .. NS.fmt(r.want) .. " items")
@@ -1079,16 +1090,17 @@ function NS.PaintInvestView(v)
   s[2].x:SetText("")
   if r.paid > 0 then
     s[3].v:SetText(signed(r.gain))
-    s[3].x:SetText(NS.pctColored(r.pct))
+    s[3].x:SetText(NS.color(r.pct >= 0 and NS.COL.up or NS.COL.dn, pct1(r.pct)))
   else
     s[3].v:SetText(NS.color(NS.COL.muted, "\226\128\147"))
     s[3].x:SetText("")
   end
-  s[4].v:SetText(r.idxPct and NS.pctColored(r.idxPct) or NS.color(NS.COL.muted, "\226\128\147"))
   if r.pct and r.idxPct then
-    local d = r.pct - r.idxPct
-    s[4].x:SetText(NS.color(d >= 0 and NS.COL.up or NS.COL.dn, (d >= 0 and "ahead " or "behind ") .. string.format("%.1f", math.abs(d)) .. " pts"))
+    local d = math.floor(r.pct * 10 + 0.5) / 10 - math.floor(r.idxPct * 10 + 0.5) / 10
+    s[4].v:SetText(NS.color(d >= 0 and NS.COL.up or NS.COL.dn, (d >= 0 and "Ahead " or "Behind ") .. string.format("%.1f", math.abs(d))))
+    s[4].x:SetText(NS.color(NS.COL.muted, (custom and "market " or "index ") .. pct1(r.idxPct)))
   else
+    s[4].v:SetText(NS.color(NS.COL.muted, "\226\128\147"))
     s[4].x:SetText("")
   end
   local bt, bv, bi = NS.InvestSeries(r)
