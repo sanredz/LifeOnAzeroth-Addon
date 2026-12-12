@@ -8,9 +8,7 @@ on:
     branches: [main]
     paths: ['prices/**', '.github/workflows/prices.yml']
 
-permissions:
-  contents: write
-  actions: write
+permissions: {}
 
 concurrency:
   group: prices
@@ -18,11 +16,17 @@ concurrency:
 
 jobs:
   prices:
+    # Forks would otherwise start their own never-ending price build.
+    if: github.repository == 'sanredz/LifeOnAzeroth-Addon'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # upload to the prices release
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Previous stamps
@@ -40,7 +44,7 @@ jobs:
           while [ $SECONDS -lt $end ]; do
             rm -f out/changed.txt
             cp out/latest.json out/latest.prev.json
-            if ! timeout 1500 node prices/build.mjs out; then
+            if ! env -u GH_TOKEN timeout 1500 node prices/build.mjs out; then
               cp out/latest.prev.json out/latest.json
             elif [ -s out/changed.txt ]; then
               if xargs -a out/changed.txt gh release upload prices --clobber && gh release upload prices out/latest.json --clobber; then
@@ -51,7 +55,13 @@ jobs:
             fi
             sleep 240
           done
-      - name: Keep going
-        env:
+
+  keep-going:
+    needs: prices
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write  # start the next run
+    steps:
+      - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run prices.yml --ref main
+        run: gh workflow run prices.yml --ref main --repo "$GITHUB_REPOSITORY"

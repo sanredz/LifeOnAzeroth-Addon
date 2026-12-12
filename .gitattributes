@@ -1,0 +1,5 @@
+# LF everywhere, including the Windows build runner, so the addon files embedded in the
+# companion exe are byte-identical to the repository.
+* text=auto eol=lf
+*.ico binary
+*.png binary
