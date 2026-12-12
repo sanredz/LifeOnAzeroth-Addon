@@ -27,8 +27,6 @@ namespace LifeOnAzeroth
     public class AppInfo
     {
         public string Version;
-        public string Url;
-        public string Sha;
     }
 
     public static class Sync
@@ -41,22 +39,58 @@ namespace LifeOnAzeroth
         public static readonly string[] Regions = { "us", "eu", "kr", "tw" };
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        static string Get(string path)
+        // The only hosts the app talks to. GitHub serves release files from the last two.
+        static readonly string[] Hosts =
+        {
+            "forever-live.sanredz.workers.dev", "github.com",
+            "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        };
+
+        // Well above today's sizes (unpacked: history bundle 258 MB, price file 116 MB, other answers under 5 MB).
+        // Past a limit the app falls back: price file -> server, history bundle -> one shard at a time.
+        const int MaxText = 64 << 20, MaxBundle = 512 << 20, MaxPacked = 256 << 20, MaxPrices = 512 << 20;
+
+        class RefusedException : Exception
+        {
+            public RefusedException(string message) : base(message) { }
+        }
+
+        static bool IsAllowed(Uri u)
+        {
+            return u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && u.UserInfo.Length == 0
+                && Hosts.Contains(u.Host, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // Redirects are followed by hand so they can't lead to any other host.
+        static HttpWebResponse Open(string url, bool unpack, int readTimeout)
+        {
+            var u = new Uri(url);
+            for (int hop = 0; hop < 4; hop++)
+            {
+                if (!IsAllowed(u)) throw new RefusedException("The download pointed to an unknown address.");
+                var req = (HttpWebRequest)WebRequest.Create(u);
+                req.AllowAutoRedirect = false;
+                req.UserAgent = "LifeOnAzerothCompanion/" + Program.Version;
+                if (unpack) req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                req.Timeout = 30000;
+                req.ReadWriteTimeout = readTimeout;
+                var res = (HttpWebResponse)req.GetResponse();
+                int code = (int)res.StatusCode;
+                if (code < 300 || code >= 400) return res;
+                string next = res.Headers[HttpResponseHeader.Location];
+                res.Close();
+                if (string.IsNullOrEmpty(next) || !Uri.TryCreate(u, next, out u)) throw new WebException("The server sent a broken redirect.");
+            }
+            throw new WebException("Too many redirects.");
+        }
+
+        static T Retry<T>(Func<T> get)
         {
             Exception last = null;
             for (int attempt = 0; attempt < 3; attempt++)
             {
-                try
-                {
-                    var req = (HttpWebRequest)WebRequest.Create(Api + path);
-                    req.UserAgent = "LifeOnAzerothCompanion/" + Program.Version;
-                    req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-                    req.Timeout = 30000;
-                    req.ReadWriteTimeout = 60000;
-                    using (var res = (HttpWebResponse)req.GetResponse())
-                    using (var sr = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
-                        return sr.ReadToEnd();
-                }
+                try { return get(); }
+                catch (RefusedException) { throw; }
                 catch (Exception e)
                 {
                     last = e;
@@ -66,32 +100,52 @@ namespace LifeOnAzeroth
             throw last;
         }
 
+        static string ReadText(TextReader r, int max)
+        {
+            var sb = new StringBuilder();
+            var buf = new char[81920];
+            int n;
+            while ((n = r.Read(buf, 0, buf.Length)) > 0)
+            {
+                if (sb.Length > max - n) throw new RefusedException("The server sent more data than expected.");
+                sb.Append(buf, 0, n);
+            }
+            return sb.ToString();
+        }
+
+        static byte[] ReadBytes(Stream s, int max)
+        {
+            using (var ms = new MemoryStream())
+            {
+                var buf = new byte[81920];
+                int n;
+                while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                {
+                    if (ms.Length > max - n) throw new RefusedException("The download is bigger than expected.");
+                    ms.Write(buf, 0, n);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        static string Get(string path, int max = MaxText)
+        {
+            return Retry(() =>
+            {
+                using (var res = Open(Api + path, true, 60000))
+                using (var sr = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+                    return ReadText(sr, max);
+            });
+        }
+
         static byte[] Fetch(string url)
         {
-            Exception last = null;
-            for (int attempt = 0; attempt < 3; attempt++)
+            return Retry(() =>
             {
-                try
-                {
-                    var req = (HttpWebRequest)WebRequest.Create(url);
-                    req.UserAgent = "LifeOnAzerothCompanion/" + Program.Version;
-                    req.Timeout = 30000;
-                    req.ReadWriteTimeout = 120000;
-                    using (var res = (HttpWebResponse)req.GetResponse())
-                    using (var st = res.GetResponseStream())
-                    using (var ms = new MemoryStream())
-                    {
-                        st.CopyTo(ms);
-                        return ms.ToArray();
-                    }
-                }
-                catch (Exception e)
-                {
-                    last = e;
-                    Thread.Sleep(1500 * (attempt + 1));
-                }
-            }
-            throw last;
+                using (var res = Open(url, false, 120000))
+                using (var st = res.GetResponseStream())
+                    return ReadBytes(st, MaxPacked);
+            });
         }
 
         static Dictionary<string, object> Stamps(string region)
@@ -127,11 +181,7 @@ namespace LifeOnAzeroth
             progress("Unpacking prices", 0.8);
             byte[] raw;
             using (var src = new GZipStream(new MemoryStream(gz), CompressionMode.Decompress))
-            using (var ms = new MemoryStream())
-            {
-                src.CopyTo(ms);
-                raw = ms.ToArray();
-            }
+                raw = ReadBytes(src, MaxPrices);
             string head = Encoding.UTF8.GetString(raw, 0, Math.Min(raw.Length, 64));
             string tail = Encoding.UTF8.GetString(raw, Math.Max(0, raw.Length - 5), Math.Min(raw.Length, 5));
             var fm = System.Text.RegularExpressions.Regex.Match(head, @"v = (\d+)");
@@ -181,7 +231,7 @@ namespace LifeOnAzeroth
         static object Json(string s)
         {
             var js = new JavaScriptSerializer();
-            js.MaxJsonLength = int.MaxValue;
+            js.MaxJsonLength = MaxText;
             js.RecursionLimit = 256;
             return js.DeserializeObject(s);
         }
@@ -461,7 +511,7 @@ namespace LifeOnAzeroth
         {
             var a = Field(m, "app") as Dictionary<string, object>;
             if (a == null) return null;
-            var info = new AppInfo { Version = Convert.ToString(Field(a, "v"), Inv), Url = Convert.ToString(Field(a, "url"), Inv), Sha = Convert.ToString(Field(a, "sha256"), Inv) };
+            var info = new AppInfo { Version = Convert.ToString(Field(a, "v"), Inv) };
             Version tmp;
             return Version.TryParse(info.Version ?? "", out tmp) ? info : null;
         }
@@ -690,7 +740,7 @@ namespace LifeOnAzeroth
             Exception shardErr = null;
             progress("Downloading price history", 0.22);
             string[] parts = null;
-            try { parts = SplitBundle(Get("/shards/" + region), 64); }
+            try { parts = SplitBundle(Get("/shards/" + region, MaxBundle), 64); }
             catch (WebException ex)
             {
                 var hr = ex.Response as HttpWebResponse;

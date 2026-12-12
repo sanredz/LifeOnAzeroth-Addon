@@ -19,15 +19,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Life on Azeroth")]
 [assembly: AssemblyProduct("Life on Azeroth Companion")]
 [assembly: AssemblyCopyright("© 2026 Life on Azeroth")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
-[assembly: AssemblyInformationalVersion("1.2.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyInformationalVersion("1.2.1")]
 
 namespace LifeOnAzeroth
 {
     static partial class Program
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.2.1";
         public static EventWaitHandle ShowSignal;
 
         [STAThread]
@@ -374,7 +374,7 @@ namespace LifeOnAzeroth
 
     class MainForm : Form
     {
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("dwmapi.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
 
         static readonly Dictionary<string, string> RegionName = new Dictionary<string, string> { { "us", "Americas" }, { "eu", "Europe" }, { "kr", "Korea" }, { "tw", "Taiwan" } };
 
@@ -749,7 +749,8 @@ namespace LifeOnAzeroth
             Invalidate();
         }
 
-        static readonly Random Jitter = new Random();
+        const int CheckMinutes = 35, RetryMinutes = 10, MaxRetryMinutes = 20;
+        int retryMinutes = RetryMinutes;
 
         void CheckNow(bool force)
         {
@@ -804,12 +805,15 @@ namespace LifeOnAzeroth
             lastCheck = DateTime.Now;
             if (ex != null)
             {
-                nextCheck = DateTime.Now.AddMinutes(10 + Jitter.Next(11));
+                int wait = retryMinutes;
+                retryMinutes = Math.Min(retryMinutes * 2, MaxRetryMinutes);
+                nextCheck = DateTime.Now.AddMinutes(wait);
                 bool net = ex is WebException;
-                SetStatus(net ? "Can't reach Life on Azeroth" : "Something went wrong", (net ? "Check your internet connection. " : ex.Message + " ") + "Trying again in a few minutes.", Theme.Down);
+                SetStatus(net ? "Can't reach Life on Azeroth" : "Something went wrong", (net ? "Check your internet connection. " : ex.Message + " ") + "Trying again in " + wait + " minutes.", Theme.Down);
                 return;
             }
-            nextCheck = DateTime.Now.AddMinutes(30 + Jitter.Next(11));
+            retryMinutes = RetryMinutes;
+            nextCheck = DateTime.Now.AddMinutes(CheckMinutes);
             nextAppCheck = DateTime.Now.AddHours(6);
             SetApp(res.App);
             if (res.Changed)

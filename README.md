@@ -83,7 +83,7 @@ Run it again whenever you want newer prices, then `/reload`.
 
 The addon only draws its own window and tooltip lines. It doesn't change the auction house or Blizzard's UI, and it never sends anything.
 
-The companion app downloads the finished price file from this repository's [prices release](https://github.com/sanredz/LifeOnAzeroth-Addon/releases/tag/prices) (and from the Life on Azeroth server only if that is out of date), and only writes to the Life on Azeroth folders in your AddOns folder.
+The companion app downloads the finished price file from this repository's [prices release](https://github.com/sanredz/LifeOnAzeroth-Addon/releases/tag/prices) (and from the Life on Azeroth server, forever-live.sanredz.workers.dev, only if that is out of date or unavailable). It only writes to the Life on Azeroth folders in your AddOns folder and its own `LifeOnAzeroth` folders in `%APPDATA%` (settings) and `%LOCALAPPDATA%` (download cache), plus a startup entry if you turn on "Start with Windows".
 
 Found a bug? [Open an issue](https://github.com/sanredz/LifeOnAzeroth-Addon/issues).
 
