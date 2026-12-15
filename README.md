@@ -12,6 +12,8 @@ It stays out of your way: a couple of lines in your item tooltips, and a window 
 
 ![Item tooltip with typical price, sold per day and sell rate](media/tooltip.png)
 
+**Alt+click to look something up.** Alt+click an item or a recipe to open it in the Market. A recipe or pattern opens what it makes. It is off on action buttons and while the auction house is open.
+
 **The Market window** (`/market`):
 
 - **Indexes** for the whole market, trade goods, ore, cloth, herbs, consumables, gear and more, with trends over 6 hours, a day, a week, a month or all time.

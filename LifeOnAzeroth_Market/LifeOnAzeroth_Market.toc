@@ -24,3 +24,4 @@ Invest.lua
 Tooltip.lua
 Options.lua
 Notice.lua
+AltClick.lua
